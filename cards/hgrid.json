@@ -1,0 +1,58 @@
+{
+ "name": "HGrid",
+ "version": 1,
+ "kind": "electromagnetic, frequency domain, two-dimensional",
+ "code": "src/on_simulators/hgrid.py",
+ "example": "tests/test_hplane_against_hgrid.py",
+ "purpose": "S11 and S21 of a rectangular waveguide structure whose shape does not change along the height; an independent check of HPlane",
+ "method": "Finite differences. The equation for the field Ey(x, z) is solved on a square grid, row by row along the guide; permittivity is averaged over 8 x 8 points around every node. The ports are matched to all modes of the empty guide on the same grid.",
+ "call": "s_parameters(structure, freq_hz, h=0.5e-3) -> (s11, s21)",
+ "inputs": {
+  "units": "metres, hertz; er is relative permittivity",
+  "axes": "x across the guide, z along it from the input; the first section starts at z = 0",
+  "structure": "Structure(sections, ellipses)",
+  "sections": "list of Section(x0, width, length, eps=1.0) from input to output. The first and the last must be the same guide, all others lie inside it",
+  "ellipses": "list of Ellipse(x, z, rx, rz, eps), may be empty: centre, semi-axes, permittivity inside. They must not overlap each other",
+  "loss": "complex eps = er * (1 - 1j * tan_d); the time dependence is exp(+jwt)",
+  "freq_hz": "one number or an array",
+  "h": "grid step in metres; the side walls must fall on grid nodes, otherwise ValueError. Steps along z are rounded to the grid"
+ },
+ "outputs": "two complex arrays with one value per frequency: S11 and S21 of the TE10 mode, not in dB, reference planes at the outer ends of the first and the last section",
+ "usage": [
+  "import numpy as np",
+  "from on_simulators.hgrid import Ellipse, Section, Structure, s_parameters",
+  "port = Section(x0=0, width=0.058, length=0.01)",
+  "narrow = Section(x0=0, width=0.03, length=0.04)",
+  "post = Ellipse(x=0.015, z=0.03, rx=0.014, rz=0.014, eps=2.55 * (1 - 0.0053j))",
+  "s11, s21 = s_parameters(Structure([port, narrow, port], [post]), np.linspace(3.4e9, 4.0e9, 7), h=1e-3)",
+  "s21_db = 20 * np.log10(np.abs(s21))"
+ ],
+ "suitable_for": [
+  "checking HPlane on the same structure",
+  "rectangular waveguides with steps in width, dielectric inserts, posts and holes over the full height"
+ ],
+ "not_for": [
+  "anything that changes along the height: the grid is two-dimensional",
+  "slanted or rounded walls and inserts of any shape: the method allows them, the code does not yet",
+  "exact return loss of a narrow-band filter: see checks",
+  "loss in metal: the walls are ideal"
+ ],
+ "range": {
+  "frequency": "from c/2a to c/a, where a is the width of the port waveguide; 2.58-5.15 GHz for WR-229. Above that the second mode propagates too: S11 and S21 then describe TE10 only and miss a part of the power",
+  "permittivity": "checked for er from 1 to 3.55; the grid step must stay much smaller than the wavelength in the dielectric",
+  "losses": "checked for tan d up to 0.0053"
+ },
+ "checks": [
+  "steps with holes, compared with HPlane: S differs by up to 0.015 at 0.5 mm, more at 1 mm (tests/test_hplane_against_hgrid.py)",
+  "three filters of arXiv 1909.00723 (port 58 mm wide, er = 2.55, no loss, five frequencies), compared with HPlane: |S| differs by up to 0.033; in dB S21 by up to 0.3, S11 mostly by up to 2, for the third filter by up to 4 (same test)",
+  "dielectric slab: S differs from HPlane, which agrees with the formula, by less than 0.01 (tests/test_hplane.py)",
+  "power is conserved without loss (tests/test_hplane.py)"
+ ],
+ "known_gaps": [
+  "it shares the description of the structure and the two-dimensional model with HPlane, so a wrong reading of a drawing or a wrong assumption about the height shows in neither"
+ ],
+ "settings": "h = 0.5 mm in the checks above",
+ "used_for": [],
+ "written_by": "claude-opus-5-6",
+ "date": "2026-12-26"
+}

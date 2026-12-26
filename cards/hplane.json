@@ -1,0 +1,64 @@
+{
+ "name": "HPlane",
+ "version": 1,
+ "kind": "electromagnetic, frequency domain, two-dimensional",
+ "code": "src/on_simulators/hplane.py",
+ "example": "article-rag: scripts/simulate_hplane.py",
+ "purpose": "S11 and S21 of a rectangular waveguide filter whose shape does not change along the height (H-plane structure)",
+ "method": "Mode matching. In every piece of waveguide the field of the TEm0 modes is expanded in sines across the width; the pieces are joined along the length as multiport admittance matrices. Elliptical holes and posts are cut into thin slices.",
+ "call": "s_parameters(structure, freq_hz, modes_per_metre=550, step=0.5e-3) -> (s11, s21)",
+ "inputs": {
+  "units": "metres, hertz; er is relative permittivity",
+  "axes": "x across the guide, z along it from the input; the first section starts at z = 0",
+  "structure": "Structure(sections, ellipses)",
+  "sections": "list of Section(x0, width, length, eps=1.0) from input to output: x0 is the position of the left wall, eps the filling. Neighbouring sections must share a part of their width: the narrower one lies inside the wider one",
+  "ellipses": "list of Ellipse(x, z, rx, rz, eps), may be empty: centre, semi-axes, permittivity inside. They must not overlap each other",
+  "loss": "complex eps = er * (1 - 1j * tan_d); the time dependence is exp(+jwt)",
+  "freq_hz": "one number or an array",
+  "modes_per_metre": "modes per metre of width, accuracy across the guide",
+  "step": "slice thickness in metres, accuracy inside ellipses"
+ },
+ "outputs": "two complex arrays with one value per frequency: S11 and S21 of the TE10 mode, not in dB, reference planes at the outer ends of the first and the last section",
+ "usage": [
+  "import numpy as np",
+  "from on_simulators.hplane import Ellipse, Section, Structure, s_parameters",
+  "port = Section(x0=0, width=0.05817, length=0.01)",
+  "narrow = Section(x0=0, width=0.03, length=0.04)",
+  "post = Ellipse(x=0.015, z=0.03, rx=0.014, rz=0.014, eps=2.55 * (1 - 0.0053j))",
+  "s11, s21 = s_parameters(Structure([port, narrow, port], [post]), np.linspace(3.4e9, 4.0e9, 61))",
+  "s21_db = 20 * np.log10(np.abs(s21))"
+ ],
+ "suitable_for": [
+  "rectangular waveguides with steps in width, one input and one output",
+  "dielectric inserts, round or elliptical posts and holes over the full height",
+  "the first and the last section must be empty waveguides where only TE10 propagates"
+ ],
+ "not_for": [
+  "microstrip, coplanar line, SIW with open edges and other open structures",
+  "anything that changes along the height: screws, pins, steps in height, posts of partial height",
+  "branches, slanted or rounded walls",
+  "loss in metal: the walls are ideal"
+ ],
+ "range": {
+  "frequency": "from c/2a to c/a, where a is the width of the port waveguide; 2.58-5.15 GHz for WR-229. Above that the second mode propagates too: S11 and S21 then describe TE10 only and miss a part of the power",
+  "permittivity": "checked for er from 1 to 3.55; for higher values check convergence first with more modes",
+  "losses": "checked for tan d up to 0.0053"
+ },
+ "checks": [
+  "dielectric slab in a waveguide: agrees with the formula (tests/test_hplane.py)",
+  "steps with holes: agrees with HGrid, which uses another method: S differs by up to 0.015 on a 0.5 mm grid; the same test covers three filters (tests/test_hplane_against_hgrid.py)",
+  "power is conserved without loss (tests/test_hplane.py)",
+  "three filters of arXiv 1909.00723 with er = 2.55: centre within 5 MHz and bandwidth within 3 MHz of the design; er was fitted, the article states 3.55"
+ ],
+ "known_gaps": [
+  "for the same filters the return loss is 10, 15 and 18 dB instead of the stated 20 dB; the cause is not known"
+ ],
+ "settings": "the results above use 1 mm slices; 550 modes per metre of width and 1 mm slices; finer settings (900 and 0.5 mm) change the S11 peaks of these filters by no more than 0.2 dB",
+ "used_for": [
+  "arxiv:1909.00723#1",
+  "arxiv:1909.00723#2",
+  "arxiv:1909.00723#3"
+ ],
+ "written_by": "claude-opus-5-6",
+ "date": "2026-12-26"
+}
