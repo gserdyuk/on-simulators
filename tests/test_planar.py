@@ -1,7 +1,10 @@
+from dataclasses import replace
+
 import numpy as np
 import pytest
 
-from on_simulators.planar import MU0, Line, _finite, modes, open_end, via_inductance
+from on_simulators.planar import (MU0, Line, Step, _finite, bend, capacitance_matrices, modes, open_end, step,
+                                   via_inductance)
 from on_simulators.structure import C0
 
 ETA0 = C0 * MU0
@@ -160,3 +163,50 @@ def test_via():
     assert via_inductance(h, 2e-9) == pytest.approx(thin, rel=1e-4)
     with pytest.raises(ValueError):
         via_inductance(h, 0)
+
+
+def test_several_strips_against_a_pair_and_one_strip():
+    base = Line("microstrip", 1 * MM, 1 * MM, 4.3, t=0.035 * MM)
+    c, air = capacitance_matrices(base, (1 * MM, 1 * MM), (0.3 * MM,), n=40)
+    pair = modes(Line("microstrip", 1 * MM, 1 * MM, 4.3, s=0.3 * MM, t=0.035 * MM), LOW)
+    for name, sign in (("even", 1), ("odd", -1)):
+        own, own_air = c[0, 0] + sign * c[0, 1], air[0, 0] + sign * air[0, 1]
+        assert pair[name].z0[0] == pytest.approx(1 / (C0 * np.sqrt(own * own_air)), rel=1e-6)
+    far, _ = capacitance_matrices(base, (1 * MM, 2 * MM, 0.5 * MM), (60 * MM, 60 * MM))
+    for i, w in enumerate((1, 2, 0.5)):
+        m = one(Line("microstrip", w * MM, 1 * MM, 4.3, t=0.035 * MM))
+        assert far[i, i] == pytest.approx(np.sqrt(m.er_eff[0]) / C0 / m.z0[0], rel=2e-3)
+    with pytest.raises(ValueError):
+        capacitance_matrices(base, (MM, MM), ())
+
+
+@pytest.mark.parametrize("er, u1, u2, want, tolerance", [(5, 2, 1, 9.62, 0.1), (5, 3, 1, 28.04, 0.1), (2.3, 2, 1, 6.0, 0.15),
+                                                         (10, 2, 1, 12.86, 0.35), (10, 3, 1, 37.27, 0.35)])
+def test_capacitance_of_a_step(er, u1, u2, want, tolerance):
+    """The formula of Gupta, Garg and Bahl (1979), good to 10 %, for h = 1 mm; at er = 10 it is lower than here."""
+    formula = ((10.1 * np.log10(er) + 2.33) * u1 / u2 - 12.6 * np.log10(er) - 3.17) * np.sqrt(u1 * u2)
+    assert formula == pytest.approx(want, abs=0.01)
+    got = step(Line("microstrip", u1 * MM, MM, er), u2 * MM)
+    assert got.capacitance * 1e15 == pytest.approx(want, rel=tolerance)
+
+
+def test_step_in_the_limits():
+    line = Line("microstrip", MM, MM, 4.3)
+    assert step(line, MM) == Step(0.0, 0.0)
+    small, large = step(line, 0.95 * MM), step(line, 0.3 * MM)
+    end = open_end(line).ground
+    assert 0 < small.capacitance < 0.01 * end < large.capacitance < end
+    assert 0 < small.inductance < large.inductance
+    assert step(replace(line, w=0.3 * MM), MM) == large  # the direction does not matter
+
+
+def test_bend():
+    line = Line("microstrip", 0.6 * MM, 0.6 * MM, 9.8)
+    square, mitred = bend(line), bend(line, mitred=True)
+    # the capacitance is close to that of a square of the line
+    m = one(line)
+    per_metre = np.sqrt(m.er_eff[0]) / C0 / m.z0[0]
+    assert 0.5 < square.capacitance / (per_metre * line.w) < 1.5
+    assert 0 < mitred.capacitance < square.capacitance and square.inductance >= 0 and mitred.inductance > 0
+    with pytest.raises(ValueError):
+        bend(Line("stripline", MM, MM, 4))

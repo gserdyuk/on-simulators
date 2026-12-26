@@ -8,7 +8,7 @@ checks, known gaps.
 |---|---|
 | [HPlane](cards/hplane.json) | S11 and S21 of waveguide filters whose shape does not change along the height |
 | [HGrid](cards/hgrid.json) | The same structures on a grid of finite differences: slower, less accurate, checks HPlane |
-| [Planar](cards/planar.json) | Impedance, effective permittivity and loss of microstrip and stripline, one strip or a pair |
+| [Planar](cards/planar.json) | Microstrip and stripline: impedance, effective permittivity and loss of one strip or a pair, several coupled strips, open ends, steps, bends, vias |
 
 HPlane and HGrid take the same description of a structure (`structure.py`).
 

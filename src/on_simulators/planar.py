@@ -6,7 +6,8 @@ divided into panels. A symmetric pair is one strip with a mirror image: same sig
 the odd one. Everything else follows from the capacitance with and without the dielectric. Quasi-static: only the
 effective permittivity of microstrip gets a correction for frequency. Besides
 straight uniform lines there are two ends of a line: an open end, from the charge of a strip of finite length, and a
-via to the ground, by a published formula."""
+via to the ground, by a published formula, and two joints: a step in width and a right-angle bend. Several strips side
+by side, also of different widths, are described by their capacitance matrices."""
 from dataclasses import dataclass, replace
 from functools import lru_cache
 from typing import Literal
@@ -70,9 +71,10 @@ class Mode:
         return np.degrees(self.beta * length)
 
 
-def _panels(line: Line, n: int):
-    """Ends of the panels, shorter towards the corners, and whether they are vertical. The strip starts at x0."""
-    x0 = -line.w / 2 if line.s is None else line.s / 2
+def _panels(line: Line, n: int, x0: float | None = None):
+    """Ends of the panels, shorter towards the corners. The strip starts at x0."""
+    if x0 is None:
+        x0 = -line.w / 2 if line.s is None else line.s / 2
     y0 = line.h if line.kind == "microstrip" else (line.h - line.t) / 2
     graded = (1 - np.cos(np.linspace(0, np.pi, n + 1))) / 2
     x, faces = x0 + line.w * graded, []
@@ -215,37 +217,50 @@ def _images(line: Line):
     return [(1 - k, 0.0), *((-(1 - k * k) * (-k) ** (n - 1), 2 * n * line.h) for n in range(1, count + 1))]
 
 
-@lru_cache(maxsize=1024)
-def _finite(line: Line, middle: int, n: int) -> tuple[float, float, float]:
-    """Half of the length of a finite strip, half of its charge at 1 V and half of the charge of its neighbour at 0 V."""
-    size = (line.h if line.kind == "microstrip" else line.h / 2) + line.w / 2
-    near = 3 * size * (1 - np.cos(np.linspace(0, np.pi / 2, n + 1)))  # shorter patches towards the end
-    step = near[-1] - near[-2]
-    half = near[-1] + middle * step
-    along = np.concatenate([np.arange(middle) * step, half - near[::-1]])
-    across = line.w * (1 - np.cos(np.linspace(0, np.pi, n + 1))) / 2
-    strips = [(across, along)]
-    if line.s is not None:
-        strips.append((across + line.w + line.s, np.concatenate([along, half + near[1:]])))
-    x1, x2, z1, z2, driven = [], [], [], [], []
-    for number, (xs, zs) in enumerate(strips):
-        a, b = np.meshgrid(xs[:-1], zs[:-1], indexing="ij")
-        c, d = np.meshgrid(xs[1:], zs[1:], indexing="ij")
-        for target, values in zip((x1, z1, x2, z2), (a, b, c, d)):
-            target.append(values.ravel())
-        driven.append(np.full(a.size, number == 0))
-    x1, x2, z1, z2, driven = map(np.concatenate, (x1, x2, z1, z2, driven))
+def _rectangles(xs, zs):
+    a, b = np.meshgrid(xs[:-1], zs[:-1], indexing="ij")
+    c, d = np.meshgrid(xs[1:], zs[1:], indexing="ij")
+    return a.ravel(), c.ravel(), b.ravel(), d.ravel()
+
+
+def _charges(line: Line, x1, x2, z1, z2, driven) -> np.ndarray:
+    """Charge of every rectangle of thin metal; the driven ones are at 1 V, the others at 0 V. The structure is
+    repeated as a mirror image at negative z. Only the substrate is taken from `line`."""
     x, z, half_x, half_z = (x1 + x2) / 2, (z1 + z2) / 2, (x2 - x1) / 2, (z2 - z1) / 2
     area, largest = 4 * half_x * half_z, 2 * max(half_x.max(), half_z.max())
     dx, matrix = x[:, None] - x, np.zeros((x.size, x.size))
-    for dz in (z[:, None] - z, z[:, None] + z):  # the other half of the length is a mirror image
+    for dz in (z[:, None] - z, z[:, None] + z):
         r2 = dx * dx + dz * dz
         for value, distance in _images(line):
             if distance > 5 * largest:
                 matrix += value * area / np.sqrt(r2 + distance**2)
             else:
                 matrix += value * _patch(dx, dz, distance, half_x, half_z)
-    charge = np.linalg.solve(matrix, 4 * np.pi * EPS0 * driven) * area
+    return np.linalg.solve(matrix, 4 * np.pi * EPS0 * driven) * area
+
+
+def _across(w: float, n: int) -> np.ndarray:
+    return w * (1 - np.cos(np.linspace(0, np.pi, n + 1))) / 2
+
+
+def _reach(line: Line) -> float:
+    """How far along the strip an end is felt, roughly."""
+    return (line.h if line.kind == "microstrip" else line.h / 2) + line.w / 2
+
+
+@lru_cache(maxsize=1024)
+def _finite(line: Line, middle: int, n: int) -> tuple[float, float, float]:
+    """Half of the length of a finite strip, half of its charge at 1 V and half of the charge of its neighbour at 0 V."""
+    near = 3 * _reach(line) * (1 - np.cos(np.linspace(0, np.pi / 2, n + 1)))  # shorter patches towards the end
+    step = near[-1] - near[-2]
+    half = near[-1] + middle * step
+    along = np.concatenate([np.arange(middle) * step, half - near[::-1]])
+    strips = [_rectangles(_across(line.w, n), along)]
+    if line.s is not None:
+        beyond = np.concatenate([along, half + near[1:]])
+        strips.append(_rectangles(_across(line.w, n) + line.w + line.s, beyond))
+    driven = np.arange(sum(s[0].size for s in strips)) < strips[0][0].size
+    charge = _charges(line, *map(np.concatenate, zip(*strips)), driven)
     return half, float(charge[driven].sum()), float(charge[~driven].sum())
 
 
@@ -267,3 +282,103 @@ def via_inductance(h: float, d: float) -> float:
     r = d / 2
     slant = np.hypot(r, h)
     return float(MU0 / (2 * np.pi) * (h * np.log((h + slant) / r) + 1.5 * (r - slant)))
+
+
+@dataclass(frozen=True)
+class Step:
+    """A step in width: a capacitance to the ground at the step and an inductance in series with it."""
+
+    capacitance: float
+    inductance: float
+
+
+@lru_cache(maxsize=1024)
+def _stepped(wide: Line, narrow_w: float, more_wide: int, more_narrow: int, n: int) -> tuple[float, float, float]:
+    """Lengths of the wide and of the narrow part and the charge of one half of a strip that is wide in the middle."""
+    narrow = replace(wide, w=narrow_w)
+    ends = [2 * _reach(line) * (1 - np.cos(np.linspace(0, np.pi, n + 1))) for line in (wide, narrow)]  # fine at both ends
+    steps = [np.diff(e).max() for e in ends]
+    # uniform patches are added in the middle of a part, so that everything near the step and the end stays the same
+    parts = [np.concatenate([e[:n // 2 + 1], e[n // 2] + s * np.arange(1, more + 1), e[n // 2 + 1:] + s * more])
+             for e, s, more in zip(ends, steps, (more_wide, more_narrow))]
+    length = parts[0][-1]
+    rectangles = [_rectangles(_across(wide.w, n) - wide.w / 2, parts[0]),
+                  _rectangles(_across(narrow_w, n) - narrow_w / 2, length + parts[1])]
+    x1, x2, z1, z2 = map(np.concatenate, zip(*rectangles))
+    return length, parts[1][-1], float(_charges(wide, x1, x2, z1, z2, np.ones(x1.size)).sum())
+
+
+def _excess(wide: Line, narrow_w: float, n: int) -> float:
+    """Charge at 1 V of the step together with the open end of the narrow part, beyond that of uniform lines."""
+    a, b, charge = _stepped(wide, narrow_w, 0, 0, n)
+    a2, _, longer_wide = _stepped(wide, narrow_w, 2, 0, n)
+    _, b2, longer_narrow = _stepped(wide, narrow_w, 0, 2, n)
+    return charge - (longer_wide - charge) / (a2 - a) * a - (longer_narrow - charge) / (b2 - b) * b
+
+
+def _step_inductance(line: Line, w1: float, w2: float) -> float:
+    """Gupta, Garg and Bahl (1979), good to 5 % for w1/w2 <= 5 and w2/h = 1. It does not depend on the dielectric.
+    Between the planes of stripline there is no such formula here: 0."""
+    if line.kind == "stripline":
+        return 0.0
+    ratio = w1 / w2
+    return max(0.0, 1e-9 * line.h * (40.5 * (ratio - 1) - 75 * np.log10(ratio) + 0.2 * (ratio - 1) ** 2))
+
+
+def step(line: Line, other_w: float, n: int = 12) -> Step:
+    """A thin strip changes its width from line.w to `other_w`, both parts have a common axis."""
+    if line.s is not None:
+        raise ValueError("a step is calculated for one strip only")
+    if other_w <= 0:
+        raise ValueError("the width must be positive")
+    w1, w2 = max(line.w, other_w), min(line.w, other_w)
+    if w1 == w2:
+        return Step(0.0, 0.0)
+    wide = replace(line, w=w1, t=0.0, tan_d=0.0, sigma=None)
+    # the open end at the far side of the narrow part is taken away with the same patches, so no step gives zero
+    capacitance = _excess(wide, w2, n) - _excess(replace(wide, w=w2), w2, n)
+    return Step(capacitance, _step_inductance(line, w1, w2))
+
+
+@dataclass(frozen=True)
+class Bend:
+    """A right-angle bend: an inductance in each arm and a capacitance to the ground between them."""
+
+    capacitance: float
+    inductance: float
+
+
+def bend(line: Line, mitred: bool = False) -> Bend:
+    """Microstrip only, formulas of Kirschning, Jansen and Koster for w/h from 0.2 to 6, er from 2.36 to 10.4, up to
+    14 GHz. `mitred`: half of the diagonal is cut off."""
+    if line.kind != "microstrip" or line.s is not None:
+        raise ValueError("a bend is calculated for one strip of microstrip only")
+    u, er = line.w / line.h, line.er
+    if mitred:
+        c, inductance = (3.93 * er + 0.62) * u + 7.6 * er + 3.80, 440 * (1 - 1.062 * np.exp(-0.177 * u**0.947))
+    else:
+        c, inductance = (10.35 * er + 2.5) * u + 2.6 * er + 5.64, 220 * (1 - 1.35 * np.exp(-0.18 * u**1.39))
+    return Bend(float(c * line.w * 1e-12), float(max(0.0, inductance * line.h * 1e-9)))
+
+
+def capacitance_matrices(line: Line, widths: tuple[float, ...], gaps: tuple[float, ...], n: int = 24):
+    """(C, C without the dielectric) in F/m of strips side by side, quasi-static. `line` gives the substrate and the
+    thickness, its own width and gap are not used."""
+    if len(gaps) != len(widths) - 1 or min((*widths, *gaps)) <= 0:
+        raise ValueError("there must be a positive gap between every two strips of positive width")
+    strips, x0 = [], 0.0
+    for w, gap in zip(widths, (*gaps, 0.0)):
+        strips.append(_panels(replace(line, w=w, s=None), n, x0))
+        x0 += w + gap
+    x1, x2, y1, y2 = map(np.concatenate, zip(*strips))
+    owner = np.repeat(np.arange(len(widths)), [s[0].size for s in strips])
+    length = np.hypot(x2 - x1, y2 - y1)
+    x, y = ((x1 + x2) / 2)[:, None], ((y1 + y2) / 2)[:, None]
+    green = _microstrip if line.kind == "microstrip" else _stripline
+    at_one_volt = (owner[:, None] == np.arange(len(widths))) * 2 * np.pi * EPS0
+    result = []
+    for er in (line.er, 1.0):
+        charge = np.linalg.solve(green(line, er, x, y, x1, x2, y1, y2), at_one_volt) * length[:, None]
+        c = np.array([charge[owner == i].sum(axis=0) for i in range(len(widths))])
+        result.append((c + c.T) / 2)
+    return tuple(result)

@@ -4,9 +4,9 @@
  "kind": "quasi-static, two-dimensional cross-section",
  "code": "src/on_simulators/planar.py",
  "example": "tests/test_planar.py",
- "purpose": "impedance, effective permittivity and loss of a straight microstrip or stripline, one strip or a pair of equal coupled strips; capacitance of an open end, inductance of a via to the ground; the input for a fast circuit calculation of printed filters",
- "method": "Method of moments for the charge on the strips; the Green's function contains the grounded substrate or both ground planes. Everything follows from the capacitance with and without the dielectric. Metal loss by Wheeler's incremental inductance rule. Frequency dependence of the effective permittivity of microstrip by the formula of Kirschning and Jansen (1982). Open end: the charge of a thin strip of finite length minus that of a uniform line. Via: the formula of Goldfarb and Pucel (1991).",
- "more_calls": ["open_end(line, n=12) -> OpenEnd(ground, mutual) in farads; for a pair one strip ends and the other goes on", "via_inductance(h, d) -> henry; h is the height of the substrate, d the diameter of the via"],
+ "purpose": "impedance, effective permittivity and loss of a straight microstrip or stripline, one strip or a pair of equal coupled strips; several coupled strips; open ends, steps in width, bends, vias to the ground; the input for a fast circuit calculation of printed filters",
+ "method": "Method of moments for the charge on the strips; the Green's function contains the grounded substrate or both ground planes. Everything follows from the capacitance with and without the dielectric. Metal loss by Wheeler's incremental inductance rule. Frequency dependence of the effective permittivity of microstrip by the formula of Kirschning and Jansen (1982). Open end: the charge of a thin strip of finite length minus that of a uniform line. Via: the formula of Goldfarb and Pucel (1991). Step in width: capacitance from the charge, inductance by the formula of Gupta, Garg and Bahl (1979). Bend: formulas of Kirschning, Jansen and Koster.",
+ "more_calls": ["open_end(line, n=12) -> OpenEnd(ground, mutual) in farads; for a pair one strip ends and the other goes on", "via_inductance(h, d) -> henry; h is the height of the substrate, d the diameter of the via", "step(line, other_w, n=12) -> Step(capacitance, inductance); strips on a common axis", "bend(line, mitred=False) -> Bend(capacitance, inductance); the inductance is in each arm, microstrip only", "capacitance_matrices(line, widths, gaps, n=24) -> (C, C without the dielectric) in F/m, any number of strips"],
  "call": "modes(line, freq_hz, n=40) -> {\"single\": Mode} or {\"even\": Mode, \"odd\": Mode}",
  "inputs": {
   "units": "metres, hertz, S/m; er is relative permittivity",
@@ -29,8 +29,8 @@
   "the first estimate before an electromagnetic calculation of the whole layout"
  ],
  "not_for": [
-  "bends, steps, gaps in line, taps",
-  "coupling between more than two strips, strips of different width",
+  "gaps in line, T junctions, bends that are not at a right angle",
+  "loss and frequency correction of more than two strips: only their static capacitances are calculated",
   "a cover, side walls, several dielectric layers, solder mask",
   "slot lines and coplanar lines",
   "radiation and surface waves; roughness of the metal, so real loss is higher"
@@ -49,16 +49,19 @@
   "dielectric loss of stripline: exact; metal loss of a very wide strip: parallel plates, 5 %",
   "open end of microstrip compared with the formula of Kirschning, Jansen and Koster (1981), w/h from 0.3 to 4, er from 2.3 to 10: 8 %",
   "open end of stripline 3 b wide compared with the exact limit for a very wide strip: 20 %, most of it is the finite width",
+  "capacitance of a step compared with the formula of Gupta, Garg and Bahl (good to 10 %), width ratio 2 and 3: 10 % at er = 5, 15 % at er = 2.3, 35 % at er = 10",
+  "three coupled strips: the combline filter of Steer, vol. 4, section 3.4, from its sizes: centre 1.00 GHz as in the book, transmission zero 3 % too high (article-rag/tests/test_planar.py)",
   "all checks are in tests/test_planar.py"
  ],
  "known_gaps": [
   "the frequency correction is made for one strip; for the modes of a pair it is used as an approximation and is not checked",
   "the open end next to a second strip is not compared with a published value; the thickness of the metal is ignored there",
   "the inductance of a via is only the published formula, without a check of our own",
+  "bends and the inductance of a step are only published formulas; the step inductance is 0 for stripline",
   "metal loss of ordinary narrow strips is not compared with a published value"
  ],
  "settings": "n = 40",
- "used_for": ["the edge-coupled filters of arXiv 2110.04118, see article-rag"],
+ "used_for": ["the edge-coupled filters of arXiv 2110.04118, see article-rag", "the combline filter of Steer, vol. 4"],
  "written_by": "claude-opus-5-6",
  "date": "2026-12-26"
 }

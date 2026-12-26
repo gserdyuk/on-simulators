@@ -31,7 +31,8 @@ The order is a proposal.
 
 ## Planar
 
-- [ ] Steps in width and gaps in line, more than two strips, strips of different width, a cover.
+- [ ] Gaps in line, T junctions, a cover.
+- [ ] The capacitance of a step is 30 % above the formula of Gupta at er = 10 and agrees with it at er = 5: find out why.
 - [ ] The frequency correction for the modes of a pair has its own published formula; today that of one strip is used.
 - [ ] Metal loss of a narrow strip against a published value.
 
