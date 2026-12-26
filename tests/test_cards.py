@@ -21,10 +21,11 @@ def test_card_matches_the_code(path):
     module = importlib.import_module(f"on_simulators.{path.stem}")
     assert (ROOT / c["code"]).samefile(module.__file__) and c["version"] == module.VERSION
     assert c["not_for"] and c["checks"]
-    arguments = c["call"][len("s_parameters("):c["call"].index(")")].split(", ")
-    for text, (name, p) in zip(arguments, inspect.signature(module.s_parameters).parameters.items(), strict=True):
+    function, arguments = c["call"][:c["call"].index(")")].split("(")
+    for text, (name, p) in zip(arguments.split(", "), inspect.signature(getattr(module, function)).parameters.items(), strict=True):
         assert text.split("=")[0] == name
         assert p.default is inspect.Parameter.empty if "=" not in text else float(text.split("=")[1]) == p.default
     names = {}
     exec("\n".join(c["usage"]), names)  # our own file
-    assert names["s21_db"].size > 1 and np.all(names["s21_db"] < 0)
+    if function == "s_parameters":
+        assert names["s21_db"].size > 1 and np.all(names["s21_db"] < 0)

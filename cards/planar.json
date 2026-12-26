@@ -1,0 +1,64 @@
+{
+ "name": "Planar",
+ "version": 1,
+ "kind": "quasi-static, two-dimensional cross-section",
+ "code": "src/on_simulators/planar.py",
+ "example": "tests/test_planar.py",
+ "purpose": "impedance, effective permittivity and loss of a straight microstrip or stripline, one strip or a pair of equal coupled strips; capacitance of an open end, inductance of a via to the ground; the input for a fast circuit calculation of printed filters",
+ "method": "Method of moments for the charge on the strips; the Green's function contains the grounded substrate or both ground planes. Everything follows from the capacitance with and without the dielectric. Metal loss by Wheeler's incremental inductance rule. Frequency dependence of the effective permittivity of microstrip by the formula of Kirschning and Jansen (1982). Open end: the charge of a thin strip of finite length minus that of a uniform line. Via: the formula of Goldfarb and Pucel (1991).",
+ "more_calls": ["open_end(line, n=12) -> OpenEnd(ground, mutual) in farads; for a pair one strip ends and the other goes on", "via_inductance(h, d) -> henry; h is the height of the substrate, d the diameter of the via"],
+ "call": "modes(line, freq_hz, n=40) -> {\"single\": Mode} or {\"even\": Mode, \"odd\": Mode}",
+ "inputs": {
+  "units": "metres, hertz, S/m; er is relative permittivity",
+  "line": "Line(kind, w, h, er, s=None, t=0, tan_d=0, sigma=None); kind is microstrip or stripline, w width, s gap of a pair, t thickness of the metal",
+  "h": "height of the substrate for microstrip; distance between the ground planes for stripline, the strip is in the middle",
+  "loss": "tan_d of the dielectric; sigma of the metal, needs t > 0",
+  "freq_hz": "one number or an array",
+  "n": "panels on the width of the strip"
+ },
+ "outputs": "Mode has arrays with one value per frequency: z0 in ohm, er_eff, alpha in Np/m, q (unloaded), degrees(length)",
+ "usage": [
+  "from on_simulators.planar import Line, modes",
+  "line = Line('microstrip', w=2.352e-3, h=1.6e-3, er=4.3, s=0.477e-3, t=35e-6, tan_d=0.02, sigma=5.8e7)",
+  "pair = modes(line, 2.58e9)",
+  "z0e, z0o = pair['even'].z0[0], pair['odd'].z0[0]",
+  "length = pair['even'].degrees(16.5e-3)[0]"
+ ],
+ "suitable_for": [
+  "sections of printed filters that are straight and uniform: lines, stubs, edge-coupled pairs",
+  "the first estimate before an electromagnetic calculation of the whole layout"
+ ],
+ "not_for": [
+  "bends, steps, gaps in line, taps",
+  "coupling between more than two strips, strips of different width",
+  "a cover, side walls, several dielectric layers, solder mask",
+  "slot lines and coplanar lines",
+  "radiation and surface waves; roughness of the metal, so real loss is higher"
+ ],
+ "range": {
+  "frequency": "quasi-static: the substrate must stay much thinner than the wavelength. z0 does not change with frequency",
+  "sizes": "checked for w/h from 0.01 to 10 and s/h from 0.02",
+  "permittivity": "checked for er from 1 to 20",
+  "metal": "t must be several skin depths (2 um for copper at 1 GHz), otherwise the loss is wrong"
+ },
+ "checks": [
+  "stripline, one strip and a pair, compared with the exact formulas: 0.1 %, pair 0.2 %",
+  "microstrip compared with the table of Hammerstad and Jensen in Steer, vol. 2: 0.2 %",
+  "coupled microstrip compared with Table 5-2 of the same book, formulas good to 1 %: up to 1.3 %",
+  "frequency dependence compared with the formula of Kobayashi up to 20 GHz, h = 0.5 mm: 1 %",
+  "dielectric loss of stripline: exact; metal loss of a very wide strip: parallel plates, 5 %",
+  "open end of microstrip compared with the formula of Kirschning, Jansen and Koster (1981), w/h from 0.3 to 4, er from 2.3 to 10: 8 %",
+  "open end of stripline 3 b wide compared with the exact limit for a very wide strip: 20 %, most of it is the finite width",
+  "all checks are in tests/test_planar.py"
+ ],
+ "known_gaps": [
+  "the frequency correction is made for one strip; for the modes of a pair it is used as an approximation and is not checked",
+  "the open end next to a second strip is not compared with a published value; the thickness of the metal is ignored there",
+  "the inductance of a via is only the published formula, without a check of our own",
+  "metal loss of ordinary narrow strips is not compared with a published value"
+ ],
+ "settings": "n = 40",
+ "used_for": ["the edge-coupled filters of arXiv 2110.04118, see article-rag"],
+ "written_by": "claude-opus-5-6",
+ "date": "2026-12-26"
+}

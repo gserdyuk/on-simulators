@@ -1,6 +1,6 @@
 # Backlog
 
-State on 2026-12-26: two simulators, HPlane 1 and HGrid 1, for the same structures. They are called from Python; the geometry is assembled in code, so every
+State on 2026-12-26: HPlane 1 and HGrid 1 for the same waveguide structures, Planar 1 for straight printed lines. They are called from Python; the geometry is assembled in code, so every
 new article needs its own small script (example: `article-rag/scripts/simulate_hplane.py`).
 
 The order is a proposal.
@@ -21,6 +21,19 @@ The order is a proposal.
 - [ ] **Version rules.** What raises the version, and how old results are recalculated or marked.
 - [ ] **From a device card to a problem.** The symbols of an article (`l1`, `r2`) do not say where a part is. Decide
       whether the device card should hold the geometry itself; this belongs to `article-rag` and `circuit-cards`.
+
+## Planar conductors of any shape
+
+- [ ] **Stripline and microstrip of any shape in the top view** (wish of 2026-12-26): bends, hairpins, open loops, taps,
+      gaps, coupling between parts that are not neighbours. Proposal: method of moments for the currents in the metal
+      layer, with the layers of the substrate in the Green's function. Check against `planar` (straight and coupled
+      lines) and a published filter. Slot lines and coplanar lines later.
+
+## Planar
+
+- [ ] Steps in width and gaps in line, more than two strips, strips of different width, a cover.
+- [ ] The frequency correction for the modes of a pair has its own published formula; today that of one strip is used.
+- [ ] Metal loss of a narrow strip against a published value.
 
 ## 2. HPlane
 

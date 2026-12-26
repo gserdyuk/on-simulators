@@ -8,8 +8,9 @@ checks, known gaps.
 |---|---|
 | [HPlane](cards/hplane.json) | S11 and S21 of waveguide filters whose shape does not change along the height |
 | [HGrid](cards/hgrid.json) | The same structures on a grid of finite differences: slower, less accurate, checks HPlane |
+| [Planar](cards/planar.json) | Impedance, effective permittivity and loss of microstrip and stripline, one strip or a pair |
 
-Both take the same description of a structure (`structure.py`).
+HPlane and HGrid take the same description of a structure (`structure.py`).
 
 Rules:
 
@@ -18,7 +19,7 @@ Rules:
 - A simulator knows nothing about device cards and articles: it takes only geometry and materials.
 - A new simulator is compared with a formula or an independent calculation; the checks are in `tests/`.
 
-Used by `article-rag` (`scripts/simulate_hplane.py`); the results go to `circuit-cards`. `article-rag` looks for this
+Used by `article-rag` (`scripts/simulate_hplane.py`, `src/article_rag/planar.py`); the results go to `circuit-cards`. `article-rag` looks for this
 folder next to itself; another place is set in its `.env` as `ON_SIMULATORS`.
 
 Plans: [BACKLOG.md](BACKLOG.md).
