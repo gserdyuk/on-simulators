@@ -1,6 +1,8 @@
 import importlib.util
 import json
 import re
+import subprocess
+import sys
 import time
 from pathlib import Path
 
@@ -130,19 +132,124 @@ def test_configuration_with_comments():
 
 
 def test_waiting_survives_a_lost_connection(monkeypatch):
-    answers = iter([RuntimeError("lost"), "", RuntimeError("lost"), "0\n"])
+    answers = iter([RuntimeError("lost"), b"", RuntimeError("lost"), b"0\n"])
 
-    def call(command, timeout):
+    def call(*a):
         a = next(answers)
         if isinstance(a, Exception):
             raise a
         return a
     monkeypatch.setattr(palace, "_call", call)
     monkeypatch.setattr(palace.time, "sleep", lambda s: None)
-    assert palace._wait([], 60) == 0
+    there = palace.settings(host="x")
+    assert palace._wait(there, "2026-1", 60) == "0"
     monkeypatch.setattr(palace, "_call", lambda *a: (_ for _ in ()).throw(RuntimeError("lost")))
     with pytest.raises(RuntimeError, match="lost"):
-        palace._wait([], 60, patience=-1)
+        palace._wait(there, "2026-1", 60, patience=-1)
+
+
+def test_only_names_of_runs():
+    for bad in ("..", "a b", "2026; rm", "-rf"):
+        with pytest.raises(ValueError, match="not a name"):
+            palace.remove(bad, host="x")
+
+
+FAKE = """#!/bin/sh
+[ "$1" = --version ] && exit
+. ./mesh.msh
+mkdir -p out && echo "a,b" > out/port-S.csv
+"""
+
+
+@pytest.fixture
+def linux(monkeypatch):
+    """A real queue with a false Palace, which does what is written in the "mesh": here on Linux, on Windows in WSL."""
+    shell = ["wsl.exe", "-e", "sh", "-c"] if sys.platform == "win32" else ["sh", "-c"]
+    try:
+        folder = palace._call([*shell, "which flock setsid pkill > /dev/null && mktemp -d /tmp/on-runs-test-XXXXXX"], 60).decode().strip()
+    except (OSError, RuntimeError, subprocess.TimeoutExpired):
+        pytest.skip("no Linux here")
+    monkeypatch.setattr(palace, "_there", lambda there, command, timeout=30, data=b"": palace._call([*shell, command], timeout, data))
+    monkeypatch.setattr(palace, "OWN", Path("nothing"))
+    where = {"folder": folder + "/runs", "command": folder + "/palace"}
+
+    def sh(command):
+        return palace._call([*shell, f"cd {folder}/runs && {command}"], 30).decode().strip()
+    palace._call([*shell, f"mkdir {folder}/runs; cat > {folder}/palace; chmod +x {folder}/palace"], 30, FAKE.encode())
+    yield where, sh
+    for r in palace.status(**where):
+        if r["state"] in ("queued", "running"):
+            palace.cancel(r["name"], **where)
+    time.sleep(0.5)
+    palace._call([*shell, f"rm -r {folder}"], 30)
+
+
+CONFIG = {"Problem": {}, "Model": {}}
+
+
+def states(where):
+    return {r["label"]: r["state"] for r in palace.status(**where)}
+
+
+def test_queue(linux):
+    where, sh = linux
+    began = time.monotonic()
+    names = [palace.submit(CONFIG, f"echo {n} >> ../order; echo log {n}; sleep {s}\n", f"run {n}", expected=30, **where)
+             for n, s in enumerate((4, 60, 0, 60))]
+    assert time.monotonic() - began < 4  # nobody waited
+    assert states(where) == {"run 0": "running", "run 1": "queued", "run 2": "queued", "run 3": "queued"}
+    assert palace.status(**where)[0]["limit"] == 60  # twice the expected time
+    with pytest.raises(RuntimeError, match="cancel it first"):
+        palace.remove(names[0], **where)
+    with pytest.raises(TimeoutError, match="goes on"):
+        palace.result(names[1], wait=0.1, **where)
+    assert palace.cancel(names[3], **where)  # from the queue
+    got = palace.result(names[0], **where)
+    assert (got["port-S.csv"], got["log"]) == ("a,b\n", "log 0\n")
+    time.sleep(1)
+    assert states(where)["run 1"] == "running"
+    pid = sh(f"cat {names[1]}/pid")
+    assert palace.cancel(names[1], **where)  # while it runs
+    assert palace.result(names[2], keep=True, **where)["log"] == "log 2\n"
+    assert sh(f"pgrep -s {pid} || echo none") == "none"
+    assert not palace.cancel(names[2], **where)  # too late
+    time.sleep(0.5)
+    assert states(where) == {"run 2": "done"}
+    assert sh("cat order").split() == ["0", "1", "2"]
+    palace.remove(names[2], **where)
+    with pytest.raises(LookupError, match="no run"):
+        palace.result(names[2], **where)
+
+
+def test_failures_do_not_stop_the_queue(linux):
+    where, sh = linux
+    bad = palace.submit(CONFIG, "echo why; exit 3\n", "bad", **where)
+    long = palace.submit(CONFIG, "sleep 60\n", "long", expected=0.5, **where)
+    good = palace.submit(CONFIG, "", "good", **where)
+    palace.result(good, **where)
+    assert states(where) == {"bad": "failed", "long": "timeout"}
+    with pytest.raises(RuntimeError, match="ended with 3(.|\n)*why"):
+        palace.result(bad, **where)
+    with pytest.raises(RuntimeError, match="stopped after 1 s, the timeout"):
+        palace.result(long, **where)
+
+
+def test_queue_goes_on_after_a_restart(linux):
+    where, sh = linux
+    first = palace.submit(CONFIG, "[ $(wc -l < tries) = 2 ] || sleep 60\n", "first", **where)
+    second = palace.submit(CONFIG, "", "second", **where)
+    never = palace.submit(CONFIG, "", "never", **where)
+    sh(f"for n in 1 2 3; do echo start >> {never}/tries; done")  # it was running at three restarts
+    time.sleep(1)
+    # the worker and the run die at once; the old number now belongs to a stranger
+    sh(f"w=$(pgrep -f \"$PWD/queue.sh [w]ork\"); kill -9 $w; pkill -9 -s $(cat {first}/pid); true")
+    stranger = sh(f"{{ (cd /; exec nohup setsid sleep 30) > /dev/null 2>&1 & }}; echo $! > {first}/pid; sleep 0.3; cat {first}/pid")
+    assert {r["label"]: r["starts"] for r in palace.status(**where)}["first"] in (1, 2)
+    palace.result(second, **where)
+    assert {r["label"]: (r["state"], r["starts"]) for r in palace.status(**where)}["first"] == ("done", 2)
+    assert sh(f"kill {stranger} && echo alive") == "alive"
+    with pytest.raises(RuntimeError, match="three times"):
+        palace.result(never, **where)
 
 
 @pytest.fixture(scope="module")
@@ -167,13 +274,12 @@ def test_palace_agrees_with_hplane(there):
 def test_a_failed_run_is_explained(there):
     config, mesh = palace.task(FILTER, 10e9, B)
     where = palace.settings()
-    _, ssh, _ = palace._connection(where)
     for order, seconds, message in ((3, 1, "the timeout"), (-1, 60, "ended with")):
         config["Solver"]["Order"] = order
         with pytest.raises(RuntimeError, match=message) as e:
             palace.run(config, mesh, timeout=seconds)
         left = re.search(rf"The folder ({re.escape(where['folder'])}/[\d-]+) is left", str(e.value))[1]
-        palace._call([*ssh, f"rm -r {left}"], 30)
+        palace.remove(left.split("/")[-1])
 
 
 def test_palace_agrees_with_planar(there):
@@ -187,14 +293,16 @@ def test_palace_agrees_with_planar(there):
 
 def test_cancel_stops_everything(there, monkeypatch):
     """An interrupted run must not go on there: the next one would wait for it."""
-    def interrupted(*a):
+    seen = []
+
+    def interrupted(where, name, most):
         time.sleep(3)
+        seen.append((name, palace._there(where, f"cat {where['folder']}/{name}/pid").decode().strip()))
         raise KeyboardInterrupt
     monkeypatch.setattr(palace, "_wait", interrupted)
-    where = palace.settings()
-    _, ssh, _ = palace._connection(where)
     with pytest.raises(KeyboardInterrupt):
         palace.run(*palace.task(FILTER, [9.8e9, 10e9, 10.4e9], B, order=4))  # half a minute
-    time.sleep(1)
-    left = palace._call([*ssh, f"cd {where['folder']}; d=$(ls -td 2*/ | head -1); pgrep -c -s $(cat $d/pid); rm -r $d"], 30)
-    assert left.strip() == "0"
+    time.sleep(2)
+    [(name, pid)] = seen
+    assert palace._there(palace.settings(), f"pgrep -c -s {pid}; true").strip() == b"0"
+    assert name not in {r["name"] for r in palace.status()}

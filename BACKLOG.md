@@ -28,9 +28,9 @@ The order is a proposal.
 
 - [x] **Link to Palace** (three-dimensional finite elements, by AWS), first version, 2026-12-27: SSH, settings, mesh of boxes, waveguide filters. Agrees
       with HPlane within 0.006.
-- [ ] **Version 2: a queue of tasks** (wish of the user, 2026-12-27), so that nothing waits: `submit` gives a number at once, `status`, `result`, `cancel`.
-      The runs already go on without the connection and wait for each other by a lock. Missing: order and list of the tasks, survival of a restart there,
-      several small runs side by side if that is faster (12 processes are refused, there are 6 cores), and use from the optimizer.
+- [x] **Version 2: a queue of tasks** (wish of the user), 2026-12-28: `submit` gives a name at once, `status`, `result`, `cancel`; the queue is on that computer,
+      goes on without the connection and, with the next call, after a restart. The limit of time is twice the expected time (wish of the user).
+- [ ] Queue: several small runs side by side if that is faster (12 processes are refused, there are 6 cores); use from the optimizer.
 - [x] **Printed filters in stripline**, 2026-12-27: strips with thickness, vias, wave ports, losses; upper half only. The ratio of impedances agrees with Planar
       within 0.3 %.
 - [ ] Microstrip: a cover or an absorbing boundary, a layer of air.

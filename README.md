@@ -29,7 +29,15 @@ SSH must log in there by key. Copy the settings you want to change from `palace.
 `user` and `command`; every setting can also be given in the command line.
 
     python scripts/run_palace.py --check
-    python scripts/run_palace.py my_filter.json --host 192.168.0.7 --processes 4
+    python scripts/run_palace.py my_filter.json --host 192.168.0.7 --processes 4 --expected 900
+
+The runs stand in a queue on that computer (`src/on_simulators/palace_queue.sh`, copied there with every run, nothing to install) and go one at a time,
+also when this computer is off. `--expected` is your estimate in seconds, a run is stopped after twice this time.
+
+    python scripts/run_palace.py my_filter.json --submit --expected 900    prints the name of the run
+    python scripts/run_palace.py --status
+    python scripts/run_palace.py --get NAME --results results/my_filter
+    python scripts/run_palace.py --cancel NAME
 
 Plans: [BACKLOG.md](BACKLOG.md).
 

@@ -10,16 +10,28 @@ Where Palace is and how much of that computer to use: `palace.default.json` in t
     command             full path of the program `palace` there
     folder              where the runs go, from the home folder there
     processes           MPI processes, best as many as real cores
-    timeout             seconds for the solver
+    timeout             seconds for the solver, if nothing is said about the expected time
 
-SSH must log in by key, without questions. One run at a time: the others wait for a lock on that computer."""
+SSH must log in by key, without questions.
+
+The runs stand in a queue on that computer and go one at a time, also without the connection (`palace_queue.sh`):
+
+    name = submit(*task(filter, freq, height), label="filter", expected=60)    returns at once
+    status()                                                                   all runs there
+    tables = result(name)                                                      waits, brings the tables, removes the run
+    cancel(name)
+
+`expected`: your estimate in seconds; the run is stopped after twice this time. `run` and `simulate` do all this and wait."""
+import io
 import json
 import os
 import shlex
+import re
 import subprocess
-import tempfile
+import tarfile
 import time
 from dataclasses import dataclass, field
+from datetime import datetime
 from pathlib import Path
 
 import numpy as np
@@ -28,6 +40,7 @@ from .structure import Structure
 
 VERSION = 1  # goes up when results change; also in the card
 ROOT = Path(__file__).parents[2]
+QUEUE = Path(__file__).with_name("palace_queue.sh")
 DEFAULTS, OWN = ROOT / "palace.default.json", ROOT / "palace.local.json"
 PORT_1, PORT_2, WALL, MIRROR = 1, 2, 3, 4  # attributes of the boundary; MIRROR: the middle plane of a stripline
 
@@ -171,10 +184,10 @@ def stripline_task(board: Stripline, freq_hz, order: int = 2, step: float = 3e-3
     return config, box_mesh(1e3 * x, 1e3 * y, 1e3 * z, material, boundary)
 
 
-def _call(command: list[str], timeout: float) -> str:
-    done = subprocess.run(command, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout, stdin=subprocess.DEVNULL)
+def _call(command: list[str], timeout: float, data: bytes = b"") -> bytes:
+    done = subprocess.run(command, capture_output=True, timeout=timeout, input=data)
     if done.returncode:
-        raise RuntimeError(f"{command[0]} ended with {done.returncode}:\n{(done.stdout + done.stderr)[-3000:]}")
+        raise RuntimeError(f"{command[0]} ended with {done.returncode}:\n{(done.stdout + done.stderr).decode(errors='replace')[-3000:]}")
     return done.stdout
 
 
@@ -191,69 +204,117 @@ def settings(**where) -> dict:
     return out
 
 
-def _connection(there: dict) -> tuple[str, list[str], list[str]]:
+def _there(there: dict, command: str, timeout: float = 30, data: bytes = b"") -> bytes:
+    """What the shell command writes on that computer."""
     target = f"{there['user']}@{there['host']}" if there["user"] else there["host"]
-    options = ["-o", "BatchMode=yes", "-o", "ConnectTimeout=10"]
-    return target, ["ssh", *options, "-p", str(there["port"]), target], ["scp", *options, "-q", "-P", str(there["port"])]
+    return _call(["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", "-p", str(there["port"]), target, command], timeout, data)
+
+
+def _queue(there: dict, action: str, name: str = "", timeout: float = 30) -> bytes:
+    if name and not re.fullmatch(r"\d[\d-]+", name):
+        raise ValueError(f"not a name of a run: {name}")
+    got = _there(there, f"cd {shlex.quote(there['folder'])} 2> /dev/null && [ -e queue.sh ] || exit 0; sh ./queue.sh {action} {name}", timeout)
+    if name and got.strip() in (b"gone", b""):
+        if got or action == "result":
+            raise LookupError(f"there is no run {name}, it was cancelled or removed")
+    return got
 
 
 def version(**where) -> str:
     """What answers there: also a check of the connection."""
     there = settings(**where)
-    _, ssh, _ = _connection(there)
-    return _call([*ssh, f"hostname; nproc; {shlex.quote(there['command'])} --version 2>&1 | grep -E 'Palace version|not found|No such'"], 60).strip()
+    command = f"hostname; nproc; {shlex.quote(there['command'])} --version 2>&1 | grep -E 'Palace version|not found|No such'"
+    return _there(there, command, 60).decode(errors="replace").strip()
 
 
-def _wait(command: list[str], most: float, patience: float = 300) -> int:
-    """Asks until there is a number. The connection may be lost for up to `patience` seconds."""
+def submit(config: dict, mesh: str | bytes, label: str = "", expected: float | None = None, **where) -> str:
+    """Puts a run into the queue and returns its name. `expected`: seconds, the limit is twice as much and is stronger than `timeout`.
+    `where`: see `settings`."""
+    there = settings(**where)
+    name = f"{datetime.now():%Y%m%d-%H%M%S-%f}-{os.getpid()}"
+    limit = 2 * expected if expected else float(there["timeout"])
+    config = config | {"Problem": config["Problem"] | {"Output": "out"}, "Model": config["Model"] | {"Mesh": "mesh.msh"}}
+    files = {"queue.new": QUEUE.read_text(encoding="utf-8"), "config.json": json.dumps(config, indent=1), "mesh.msh": mesh,
+             "command": f"exec timeout {limit:g} {shlex.quote(there['command'])} -np {int(there['processes'])} config.json\n",
+             "limit": f"{limit:.0f}\n", "label": " ".join(label.split()) + "\n"}
+    archive = io.BytesIO()
+    with tarfile.open(fileobj=archive, mode="w:gz", compresslevel=1) as tar:
+        for file, content in files.items():
+            content = content.encode() if isinstance(content, str) else content
+            info = tarfile.TarInfo(file)
+            info.size, info.mtime = len(content), int(time.time())
+            tar.addfile(info, io.BytesIO(content))
+    root = shlex.quote(there["folder"])
+    # the script is replaced at once, a running one is not disturbed
+    _there(there, f"mkdir -p {root} && cd {root} && mkdir {name} && tar xzf - -C {name} && mv {name}/queue.new queue.sh && sh ./queue.sh add {name}",
+           300, archive.getvalue())
+    return name
+
+
+def status(**where) -> list[dict]:
+    """The runs there in the order of the queue. `state`: queued, running, done, failed, timeout, cancelled (it is being stopped) or
+    lost (three starts without an end); `starts` is more than one after a restart of that computer."""
+    rows = [line.split("\t") for line in _queue(settings(**where), "status").decode(errors="replace").splitlines()]
+    names = {"0": "done", "124": "timeout"}
+    return [{"name": name, "state": names.get(state, "failed" if state.isdigit() else state), "seconds": int(seconds), "limit": int(limit),
+             "starts": int(starts), "label": label} for name, state, seconds, limit, starts, label in rows]
+
+
+def cancel(name: str, **where) -> bool:
+    """Stops the run or takes it out of the queue; False if it had ended before."""
+    return _queue(settings(**where), "cancel", name).strip() != b"ended"
+
+
+def remove(name: str, **where) -> None:
+    """Deletes a run that has ended."""
+    if _queue(settings(**where), "remove", name).strip() == b"waiting":
+        raise RuntimeError(f"{name} has not ended, cancel it first")
+
+
+def _wait(there: dict, name: str, most: float | None, patience: float = 900) -> str:
+    """The code of the end. The connection may be lost for up to `patience` seconds, enough for a restart of that computer."""
     began = heard = time.monotonic()
     pause = 0.5
-    while time.monotonic() - began < most:
+    while most is None or time.monotonic() - began < most:
         try:
-            if answer := _call(command, 30).strip():
-                return int(answer)
+            if answer := _queue(there, "poll", name).strip():
+                return answer.decode()
             heard = time.monotonic()
         except (RuntimeError, subprocess.TimeoutExpired):
             if time.monotonic() - heard > patience:
                 raise
         time.sleep(pause)
         pause = min(1.3 * pause, 10)
-    raise TimeoutError(f"no result after {most:g} s")
+    raise TimeoutError(f"{name} has not ended after {most:g} s, it goes on there")
 
 
-def run(config: dict, mesh: str | bytes, keep: bool = False, **where) -> dict[str, str]:
-    """Name of a table -> its text; also "log" and "folder". `keep`: leave the folder there, for example to look at the fields.
-    `where`: see `settings`."""
+def result(name: str, keep: bool = False, wait: float | None = None, **where) -> dict[str, str]:
+    """Name of a table -> its text; also "log" and "folder". Waits for the end, at most `wait` seconds. `keep`: leave the folder there, for
+    example to look at the fields; a failed run is always left."""
     there = settings(**where)
-    target, ssh, scp = _connection(there)
-    root, name = there["folder"], f"{time.strftime('%Y%m%d-%H%M%S')}-{os.getpid()}-{time.perf_counter_ns() % 10**6}"
-    folder, seconds = f"{root}/{name}", float(there["timeout"])
-    config = config | {"Problem": config["Problem"] | {"Output": "out"}, "Model": config["Model"] | {"Mesh": "mesh.msh"}}
-    with tempfile.TemporaryDirectory() as here:
-        local = Path(here) / name
-        local.mkdir()
-        (local / "config.json").write_text(json.dumps(config, indent=1), encoding="utf-8", newline="\n")
-        (local / "mesh.msh").write_bytes(mesh.encode() if isinstance(mesh, str) else mesh)
-        _call([*ssh, f"mkdir -p {shlex.quote(root)}"], 30)
-        _call([*scp, "-r", str(local), f"{target}:{root}/"], 300)
-        work = f"timeout {seconds:g} {shlex.quote(there['command'])} -np {int(there['processes'])} config.json"
-        # it runs there on its own, so a lost connection does no harm; the end code appears in a file
-        inner = f"flock ../lock {work} > log.txt 2>&1; echo $? > code.new; mv code.new code"
-        _call([*ssh, f"cd {shlex.quote(folder)} && (setsid nohup sh -c {shlex.quote(inner)} < /dev/null > /dev/null 2>&1 & echo $! > pid)"], 30)
-        try:
-            code = _wait([*ssh, f"cat {shlex.quote(folder)}/code 2> /dev/null; true"], seconds + 3600)  # may wait for another run
-        except KeyboardInterrupt:  # the whole session: timeout and mpirun make groups of their own
-            _call([*ssh, f"pkill -s $(cat {shlex.quote(folder)}/pid); true"], 30)  # it may have ended just now
-            raise
-        log = _call([*ssh, f"cat {shlex.quote(folder)}/log.txt"], 60)
-        if code:
-            why = f"stopped after {seconds:g} s, the timeout" if code == 124 else f"ended with {code}"
-            raise RuntimeError(f"Palace {why}. The folder {folder} is left there.\n{log[-3000:]}")
-        _call([*scp, f"{target}:{folder}/out/*.csv", str(local)], 60)
-        tables = {p.name: p.read_text(encoding="utf-8") for p in local.glob("*.csv")}
+    folder, code = f"{there['folder']}/{name}", _wait(there, name, wait)
+    if code == "lost":
+        raise RuntimeError(f"Palace started three times and never ended, did the computer restart? The folder {folder} is left there.")
+    with tarfile.open(fileobj=io.BytesIO(_queue(there, "result", name, 300))) as tar:
+        tables = {Path(m.name).name: tar.extractfile(m).read().decode(errors="replace") for m in tar if m.isfile()}
+    log = tables.pop("log.txt")
+    if code != "0":
+        limit = _there(there, f"cat {shlex.quote(folder)}/limit").decode().strip()
+        why = f"stopped after {limit} s, the timeout" if code == "124" else f"ended with {code}"
+        raise RuntimeError(f"Palace {why}. The folder {folder} is left there.\n{log[-3000:]}")
     if not keep:
-        _call([*ssh, f"rm -r {shlex.quote(folder)}"], 30)
+        remove(name, **where)
     return tables | {"log": log, "folder": folder}
+
+
+def run(config: dict, mesh: str | bytes, keep: bool = False, label: str = "", expected: float | None = None, **where) -> dict[str, str]:
+    """`submit` and `result`; an interruption cancels the run."""
+    name = submit(config, mesh, label, expected, **where)
+    try:
+        return result(name, keep, **where)
+    except KeyboardInterrupt:
+        cancel(name, **where)
+        raise
 
 
 def read_s(table: str) -> tuple[np.ndarray, ...]:
@@ -264,12 +325,12 @@ def read_s(table: str) -> tuple[np.ndarray, ...]:
 
 def simulate(structure: Structure, freq_hz, height: float, order: int = 3, step: float = 4e-3, **where):
     """S11 and S21 of the TE10 mode, as `hplane.s_parameters`. The sign of S21 is free: Palace chooses the direction of the field at
-    every port on its own. `where`: see `settings`."""
+    every port on its own. `where`: `label` and `expected` of `submit`, and `settings`."""
     return _simulated(task(structure, freq_hz, height, order, step), freq_hz, where)
 
 
 def simulate_stripline(board: Stripline, freq_hz, order: int = 2, step: float = 3e-3, finest: float = 1e-4, **where):
-    """S11 and S21 between the strips at the two ports; the phases include the strips up to the ends of the box."""
+    """S11 and S21 between the strips at the two ports; the phases include the strips up to the ends of the box. `where`: as in `simulate`."""
     return _simulated(stripline_task(board, freq_hz, order, step, finest), freq_hz, where)
 
 

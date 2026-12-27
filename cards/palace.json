@@ -5,16 +5,16 @@
  "code": "src/on_simulators/palace.py",
  "example": "scripts/run_palace.py",
  "purpose": "link to Palace, a finite element program by AWS, on another computer over SSH; checks our own simulators and calculates what they cannot",
- "method": "High-order finite elements on a mesh of boxes that we build; adaptive frequency sweep. The run goes on there without the connection, one run at a time.",
+ "method": "High-order finite elements on a mesh of boxes that we build; adaptive frequency sweep. The runs stand in a queue there and go one at a time, also without the connection.",
  "call": "simulate(structure, freq_hz, height, order=3, step=0.004) -> (s11, s21)",
- "more_calls": ["simulate_stripline(board, freq_hz, order=2, step=0.003, finest=0.0001): strips in the middle between two ground planes, with vias and losses", "run(config, mesh): any Palace configuration with a mesh, gives the tables and the log", "box_mesh, lines: a mesh of boxes", "version: check of the connection", "settings: where Palace is, palace.default.json and over it palace.local.json"],
+ "more_calls": ["simulate_stripline(board, freq_hz, order=2, step=0.003, finest=0.0001): strips in the middle between two ground planes, with vias and losses", "run(config, mesh): any Palace configuration with a mesh, gives the tables and the log", "submit(config, mesh, label, expected) -> name, status(), result(name), cancel(name), remove(name): the queue; expected: seconds, the limit is twice as much", "box_mesh, lines: a mesh of boxes", "version: check of the connection", "settings: where Palace is, palace.default.json and over it palace.local.json"],
  "inputs": {
   "units": "metres, hertz",
   "structure": "as in HPlane, without ellipses",
   "height": "of the waveguide; the result does not depend on it as long as only TE10 propagates",
   "order": "of the elements",
   "step": "largest distance of the grid lines; near edges they are ten times closer",
-  "where": "host, user, port, command, folder, processes, timeout as further named arguments"
+  "where": "host, user, port, command, folder, processes, timeout as further named arguments, also label and expected"
  },
  "outputs": "as in HPlane; the sign of S21 is free, Palace chooses the direction of the field at every port",
  "usage": [
