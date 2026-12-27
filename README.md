@@ -41,4 +41,4 @@ also when this computer is off. `--expected` is your estimate in seconds, a run 
 
 Plans: [BACKLOG.md](BACKLOG.md).
 
-Tests: `python -m pytest`, needs numpy and pytest.
+Tests: `python -m pytest`, needs numpy and pytest; one test also gmsh (`mesh` in `pyproject.toml`).

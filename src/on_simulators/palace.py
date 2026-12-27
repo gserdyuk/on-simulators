@@ -29,6 +29,7 @@ import shlex
 import re
 import subprocess
 import tarfile
+import tempfile
 import time
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -149,6 +150,57 @@ def _config(materials: list[dict], freq_hz, order: int, sigma: float | None = No
         del config["Boundaries"]["PEC"]
         config["Boundaries"] |= {"Conductivity": [{"Attributes": [WALL], "Conductivity": sigma}], "WavePortPEC": {"Attributes": [WALL]}}
     return config
+
+
+def tetrahedra(board: Stripline, step: float = 3e-3, finest: float = 1e-4, growth: float = 0.5) -> str:
+    """Gmsh 2.2 text of the upper half of the board, with the attributes of `stripline_task`; needs the package gmsh. The elements are
+    `finest` at the edges of the strips and grow by `growth` of the distance to them, up to `step`: only there, not across the board.
+    For straight strips boxes are better (see BACKLOG.md); this is a start for round and slanted shapes."""
+    import gmsh
+    box, top, thick = board.box, 1e3 * board.height / 2, 1e3 * board.thickness / 2
+    if thick <= 0:
+        raise ValueError("strips without thickness are possible only with boxes")
+    gmsh.initialize(["-v", "0"], interruptible=False)  # else it fails outside of the main thread
+    try:
+        gmsh.option.setNumber("General.Terminal", 0)
+        occ = gmsh.model.occ
+
+        def block(r: Rectangle, height: float):
+            return 3, occ.addBox(1e3 * r.x1, 1e3 * r.y1, 0, 1e3 * (r.x2 - r.x1), 1e3 * (r.y2 - r.y1), height)
+        metal = [*(block(r, thick) for r in board.strips), *(block(r, top) for r in board.vias)]
+        air, _ = occ.cut([block(box, top)], metal)
+        occ.synchronize()
+        ends, eps = (1e3 * box.x1, 1e3 * box.x2), 1e-5
+        groups, edges = {PORT_1: [], PORT_2: [], WALL: [], MIRROR: []}, []
+        for _, face in gmsh.model.getBoundary(air, oriented=False):
+            x1, _, z1, x2, _, z2 = gmsh.model.getBoundingBox(2, face)
+            at = PORT_1 if abs(x2 - ends[0]) < eps else PORT_2 if abs(x1 - ends[1]) < eps else MIRROR if abs(z2) < eps else WALL
+            groups[at].append(face)
+        for _, curve in gmsh.model.getEntities(1):
+            x1, y1, z1, x2, y2, z2 = gmsh.model.getBoundingBox(1, curve)
+            outer = [abs(a - b) < eps for a, b in ((x2, ends[0]), (x1, ends[1]), (y2, 1e3 * box.y1), (y1, 1e3 * box.y2), (z1, top))]
+            on_strip = abs(z1 - thick) < eps and abs(z2 - thick) < eps
+            if on_strip or z2 - z1 > thick + eps and not any(outer):  # the vertical ones are those of the vias
+                edges.append(curve)
+        for attribute, faces in groups.items():
+            gmsh.model.addPhysicalGroup(2, faces, attribute)
+        gmsh.model.addPhysicalGroup(3, [v for _, v in air], 1)
+        field = gmsh.model.mesh.field
+        distance, size = field.add("Distance"), field.add("MathEval")
+        field.setNumbers(distance, "CurvesList", edges)
+        field.setNumber(distance, "Sampling", max(20, int(np.ceil(4 * max(ends[1] - ends[0], 1e3 * (box.y2 - box.y1)) / (1e3 * finest)))))
+        field.setString(size, "F", f"min({1e3 * step}, {1e3 * finest} + {growth} * F{distance})")
+        field.setAsBackgroundMesh(size)
+        for name in ("Mesh.MeshSizeExtendFromBoundary", "Mesh.MeshSizeFromPoints", "Mesh.MeshSizeFromCurvature"):
+            gmsh.option.setNumber(name, 0)
+        gmsh.model.mesh.generate(3)
+        gmsh.option.setNumber("Mesh.MshFileVersion", 2.2)
+        with tempfile.TemporaryDirectory() as folder:
+            file = Path(folder) / "mesh.msh"
+            gmsh.write(str(file))
+            return file.read_text(encoding="utf-8")
+    finally:
+        gmsh.finalize()
 
 
 def stripline_task(board: Stripline, freq_hz, order: int = 2, step: float = 3e-3, finest: float = 1e-4) -> tuple[dict, str]:

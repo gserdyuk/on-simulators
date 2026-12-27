@@ -34,9 +34,23 @@ The order is a proposal.
 - [x] **Printed filters in stripline**, 2026-12-27: strips with thickness, vias, wave ports, losses; upper half only. The ratio of impedances agrees with Planar
       within 0.3 %.
 - [ ] Microstrip: a cover or an absorbing boundary, a layer of air.
-- [ ] Speed of the stripline mesh: the fine lines at the edges cross the whole board, so many boxes are long and thin and the solver needs 50-100 steps
-      instead of 10. Gmsh or a mesh with local refinement.
-- [ ] Round shapes: needs Gmsh.
+- [x] Speed of the stripline mesh, 2026-12-28: tetrahedra of Gmsh (`tetrahedra`), fine only at the edges, against boxes. Ring filter of `on-synthesis`, six
+      frequencies, S21 in dB; loss in the passband agrees everywhere within 0.12 dB.
+
+      | mesh, finest | order | unknowns | steps of the solver | time | at 1.2 GHz | at 5.4 GHz |
+      |---|---|---|---|---|---|---|
+      | boxes, 0.1 mm, the best we have | 3 | - | - | 1046 s, more frequencies | 22.97 | 26.06 |
+      | boxes, 0.1 mm, the default | 2 | 269 000 | 64-112 | 230 s | 24.15 | 24.49 |
+      | boxes, 0.2 mm | 2 | 142 000 | 67-113 | 108 s | 25.03 | 23.31 |
+      | boxes, 0.3 mm | 3 | 239 000 | 44-71 | 239 s | 24.14 | 23.72 |
+      | tetrahedra, 0.1 mm | 2 | 406 000 | 14-16 | 153 s | 26.29 | 20.74 |
+      | tetrahedra, 0.2 mm | 2 | 133 000 | 23-32 | 81 s | 36.00 | 16.36 |
+      | tetrahedra, 0.2 mm | 3 | 368 000 | 20-24 | 295 s | 26.37 | 21.44 |
+
+      Boxes stay: they may be thin across an edge and long along it, tetrahedra may not. For a first look take boxes with 0.2 mm, half the time.
+- [ ] Two box meshes, 0.2 and 0.1 mm, continued in a straight line to 0 give 23.3 and 25.7 dB, close to the best run in a third of its time. One case only: check
+      on another circuit before it is used.
+- [ ] Round and slanted shapes with `tetrahedra`: round vias, mitred corners.
 - [ ] Transitions between technologies, for example from microstrip to a waveguide in metallized ceramics.
 
 ## Planar conductors of any shape

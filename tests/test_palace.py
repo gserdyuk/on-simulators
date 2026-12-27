@@ -82,18 +82,23 @@ def line_with_a_narrow_part(**more):
     return palace.Stripline(palace.Rectangle(-5 * MM, 21 * MM, -4 * MM, 4 * MM), 1.574 * MM, strips, er=2.2, **more)
 
 
-@pytest.mark.parametrize("thickness", [0, 0.035])
-def test_mesh_of_a_stripline(thickness):
+@pytest.mark.parametrize("thickness, tetrahedra", [(0, False), (0.035, False), (0.035, True)])
+def test_mesh_of_a_stripline(thickness, tetrahedra):
     board = line_with_a_narrow_part(thickness=thickness * MM, vias=[palace.Rectangle(8 * MM, 8.2 * MM, -0.1 * MM, 0.1 * MM)])
     config, mesh = palace.stripline_task(board, 1e9)
+    if tetrahedra:
+        pytest.importorskip("gmsh")
+        mesh = palace.tetrahedra(board, finest=3e-4, growth=1)
     points, elements = read_mesh(mesh)
     volume, area = 0, {}
     for _, kind, _, a, _, *at in elements:
         p = points[np.array(at) - 1]
         if kind == 5:
             volume += np.linalg.det(p[[1, 3, 4]] - p[0])
-        else:
-            area[a] = area.get(a, 0) + np.linalg.norm(np.cross(p[1] - p[0], p[3] - p[0]))
+        elif kind == 4:
+            volume += abs(np.linalg.det(p[1:] - p[0])) / 6
+        elif kind in (2, 3):
+            area[a] = area.get(a, 0) + np.linalg.norm(np.cross(p[1] - p[0], p[-1] - p[0])) / (2 if kind == 2 else 1)
     strips = 10 * 1.2 + 16 * 0.27
     assert volume == pytest.approx((26 * 8 - 0.04) * 0.787 - (strips - 0.04) * thickness / 2)
     assert area[palace.MIRROR] == pytest.approx(26 * 8 - strips)

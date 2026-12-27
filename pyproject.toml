@@ -5,6 +5,9 @@ description = "Small electromagnetic (EM) simulators of microwave devices, each 
 requires-python = ">=3.12"
 dependencies = ["numpy"]
 
+[project.optional-dependencies]
+mesh = ["gmsh>=4.15,<5"]  # palace.tetrahedra; GPL, from version 5 on AGPL
+
 [dependency-groups]
 dev = ["pytest"]
 
