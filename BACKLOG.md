@@ -1,4 +1,6 @@
-# Backlog
+# Backlog: development
+
+Calculations of particular filters are planned in `on-synthesis`, `CALCULATIONS.md`.
 
 State on 2026-12-26: HPlane 1 and HGrid 1 for the same waveguide structures, Planar 1 for straight printed lines. They are called from Python; the geometry is assembled in code, so every
 new article needs its own small script (example: `article-rag/scripts/simulate_hplane.py`).
@@ -45,9 +47,6 @@ The order is a proposal.
 
 ## 2. HPlane
 
-- [ ] **Return loss of arXiv 1909.00723:** 10, 15 and 18 dB instead of the stated 20 dB. Centre and bandwidth agree
-      with er = 2.55. Not explained; the height of the narrow section is an assumption.
-- [ ] A second published filter from another article with a known response, to check HPlane without fitting er.
 - [ ] A check with a three-dimensional solver of somebody else, for example openEMS: HPlane and HGrid share the
       two-dimensional model and the description of the structure.
 - [ ] Loss in the walls.
