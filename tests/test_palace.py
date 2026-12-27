@@ -1,12 +1,13 @@
 import importlib.util
 import json
 import re
+import time
 from pathlib import Path
 
 import numpy as np
 import pytest
 
-from on_simulators import hplane, palace
+from on_simulators import hplane, palace, planar
 from on_simulators.structure import Ellipse, Section, Structure
 
 A, B = 22.86e-3, 10.16e-3  # WR-90
@@ -67,6 +68,42 @@ def test_task_with_a_lossy_filling():
     assert config["Solver"]["Driven"]["Samples"][0]["Freq"] == [9, 10]
     with pytest.raises(ValueError, match="ellipses"):
         palace.task(Structure([guide(0.03)], [Ellipse(0.01, 0.01, 1e-3, 1e-3, 2)]), 1e10, B)
+
+
+MM = 1e-3
+WIDE, NARROW = 1.2 * MM, 0.27 * MM
+
+
+def line_with_a_narrow_part(**more):
+    """About 50, 100 and 50 ohm."""
+    strips = [palace.Rectangle(a * MM, b * MM, -w / 2, w / 2) for a, b, w in ((-5, 0, WIDE), (0, 16, NARROW), (16, 21, WIDE))]
+    return palace.Stripline(palace.Rectangle(-5 * MM, 21 * MM, -4 * MM, 4 * MM), 1.574 * MM, strips, er=2.2, **more)
+
+
+@pytest.mark.parametrize("thickness", [0, 0.035])
+def test_mesh_of_a_stripline(thickness):
+    board = line_with_a_narrow_part(thickness=thickness * MM, vias=[palace.Rectangle(8 * MM, 8.2 * MM, -0.1 * MM, 0.1 * MM)])
+    config, mesh = palace.stripline_task(board, 1e9)
+    points, elements = read_mesh(mesh)
+    volume, area = 0, {}
+    for _, kind, _, a, _, *at in elements:
+        p = points[np.array(at) - 1]
+        if kind == 5:
+            volume += np.linalg.det(p[[1, 3, 4]] - p[0])
+        else:
+            area[a] = area.get(a, 0) + np.linalg.norm(np.cross(p[1] - p[0], p[3] - p[0]))
+    strips = 10 * 1.2 + 16 * 0.27
+    assert volume == pytest.approx((26 * 8 - 0.04) * 0.787 - (strips - 0.04) * thickness / 2)
+    assert area[palace.MIRROR] == pytest.approx(26 * 8 - strips)
+    assert area[palace.PORT_1] == pytest.approx(8 * 0.787 - 1.2 * thickness / 2) == area[palace.PORT_2]
+    assert config["Boundaries"]["PMC"]["Attributes"] == [palace.MIRROR]
+
+
+def test_a_port_needs_one_strip():
+    board = line_with_a_narrow_part()
+    board.strips.pop()
+    with pytest.raises(ValueError, match="port"):
+        palace.stripline_task(board, 1e9)
 
 
 def test_table():
@@ -137,3 +174,27 @@ def test_a_failed_run_is_explained(there):
             palace.run(config, mesh, timeout=seconds)
         left = re.search(rf"The folder ({re.escape(where['folder'])}/[\d-]+) is left", str(e.value))[1]
         palace._call([*ssh, f"rm -r {left}"], 30)
+
+
+def test_palace_agrees_with_planar(there):
+    """A narrow part a quarter wave long reflects by the ratio of the impedances: that of Planar within 1 %."""
+    s11, s21 = palace.simulate_stripline(line_with_a_narrow_part(thickness=0.035 * MM), np.linspace(2.8e9, 3.4e9, 7), finest=2e-4)
+    z = [planar.modes(planar.Line("stripline", w, 1.574 * MM, 2.2, t=0.035 * MM), 3e9)["single"].z0[0] for w in (WIDE, NARROW)]
+    top = abs(s11).max()
+    assert np.sqrt((1 + top) / (1 - top)) == pytest.approx(z[1] / z[0], rel=0.01)
+    assert abs(s11) ** 2 + abs(s21) ** 2 == pytest.approx(1, abs=1e-6)
+
+
+def test_cancel_stops_everything(there, monkeypatch):
+    """An interrupted run must not go on there: the next one would wait for it."""
+    def interrupted(*a):
+        time.sleep(3)
+        raise KeyboardInterrupt
+    monkeypatch.setattr(palace, "_wait", interrupted)
+    where = palace.settings()
+    _, ssh, _ = palace._connection(where)
+    with pytest.raises(KeyboardInterrupt):
+        palace.run(*palace.task(FILTER, [9.8e9, 10e9, 10.4e9], B, order=4))  # half a minute
+    time.sleep(1)
+    left = palace._call([*ssh, f"cd {where['folder']}; d=$(ls -td 2*/ | head -1); pgrep -c -s $(cat $d/pid); rm -r $d"], 30)
+    assert left.strip() == "0"

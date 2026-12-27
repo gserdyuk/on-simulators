@@ -31,8 +31,11 @@ The order is a proposal.
 - [ ] **Version 2: a queue of tasks** (wish of the user, 2026-12-27), so that nothing waits: `submit` gives a number at once, `status`, `result`, `cancel`.
       The runs already go on without the connection and wait for each other by a lock. Missing: order and list of the tasks, survival of a restart there,
       several small runs side by side if that is faster (12 processes are refused, there are 6 cores), and use from the optimizer.
-- [ ] **Printed filters**: strips without thickness between the grid lines as metal faces, vias, layers, lumped or wave ports. Boxes are enough for the ring
-      filter of `on-synthesis`. First check: impedance of a stripline against Planar.
+- [x] **Printed filters in stripline**, 2026-12-27: strips with thickness, vias, wave ports, losses; upper half only. The ratio of impedances agrees with Planar
+      within 0.3 %.
+- [ ] Microstrip: a cover or an absorbing boundary, a layer of air.
+- [ ] Speed of the stripline mesh: the fine lines at the edges cross the whole board, so many boxes are long and thin and the solver needs 50-100 steps
+      instead of 10. Gmsh or a mesh with local refinement.
 - [ ] Round shapes: needs Gmsh.
 - [ ] Transitions between technologies, for example from microstrip to a waveguide in metallized ceramics.
 

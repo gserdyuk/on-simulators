@@ -7,7 +7,7 @@
  "purpose": "link to Palace, a finite element program by AWS, on another computer over SSH; checks our own simulators and calculates what they cannot",
  "method": "High-order finite elements on a mesh of boxes that we build; adaptive frequency sweep. The run goes on there without the connection, one run at a time.",
  "call": "simulate(structure, freq_hz, height, order=3, step=0.004) -> (s11, s21)",
- "more_calls": ["run(config, mesh): any Palace configuration with a mesh, gives the tables and the log", "box_mesh, lines: a mesh of boxes", "version: check of the connection", "settings: where Palace is, palace.default.json and over it palace.local.json"],
+ "more_calls": ["simulate_stripline(board, freq_hz, order=2, step=0.003, finest=0.0001): strips in the middle between two ground planes, with vias and losses", "run(config, mesh): any Palace configuration with a mesh, gives the tables and the log", "box_mesh, lines: a mesh of boxes", "version: check of the connection", "settings: where Palace is, palace.default.json and over it palace.local.json"],
  "inputs": {
   "units": "metres, hertz",
   "structure": "as in HPlane, without ellipses",
@@ -24,10 +24,10 @@
   "config, mesh = task(Structure([guide, iris, guide]), [9.5e9, 10e9, 10.5e9], height=10.16e-3)",
   "# s11, s21 = simulate(...) with the same arguments runs it on the other computer"
  ],
- "suitable_for": ["waveguide filters of rectangular pieces, also filled with a dielectric", "any task with a ready mesh, by run"],
- "not_for": ["search and optimization: a filter takes 5-60 s", "round and slanted shapes and printed filters: the mesh for them is not written yet"],
- "checks": ["filter with three irises in WR-90, 9.5-11 GHz: S differs from HPlane with 4000 modes per metre by 0.005 (order 4) and from order 4 to 3 by 0.006", "volume and surface of the mesh (tests/test_palace.py)"],
- "settings": "1050 boxes, 16 frequencies, 6 processes on a Xeon E5-1650 v2: order 2 about 5 s, error 0.025; order 3 about 16 s, 0.006; order 4 about a minute",
+ "suitable_for": ["waveguide filters of rectangular pieces, also filled with a dielectric", "stripline circuits of rectangular strips and vias, two ports at opposite ends", "any task with a ready mesh, by run"],
+ "not_for": ["search and optimization: a waveguide filter takes 5-60 s, a printed one minutes", "round and slanted shapes, microstrip: the mesh for them is not written yet"],
+ "checks": ["filter with three irises in WR-90, 9.5-11 GHz: S differs from HPlane with 4000 modes per metre by 0.005 (order 4) and from order 4 to 3 by 0.006", "stripline: ratio of the impedances of two widths agrees with Planar within 0.3 % (tests/test_palace.py)", "volume and surface of the mesh (tests/test_palace.py)"],
+ "settings": "1050 boxes, 16 frequencies, 6 processes on a Xeon E5-1650 v2: order 2 about 5 s, error 0.025; order 3 about 16 s, 0.006; order 4 about a minute. Stripline ring filter 17 x 19 mm, 10000 boxes, order 2: 3-5 minutes",
  "written_by": "claude-opus-5-6",
  "date": "2026-12-27"
 }

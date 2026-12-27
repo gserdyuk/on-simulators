@@ -19,6 +19,7 @@ import shlex
 import subprocess
 import tempfile
 import time
+from dataclasses import dataclass, field
 from pathlib import Path
 
 import numpy as np
@@ -28,7 +29,32 @@ from .structure import Structure
 VERSION = 1  # goes up when results change; also in the card
 ROOT = Path(__file__).parents[2]
 DEFAULTS, OWN = ROOT / "palace.default.json", ROOT / "palace.local.json"
-PORT_1, PORT_2, WALL = 1, 2, 3  # attributes of the boundary
+PORT_1, PORT_2, WALL, MIRROR = 1, 2, 3, 4  # attributes of the boundary; MIRROR: the middle plane of a stripline
+
+
+@dataclass(frozen=True)
+class Rectangle:
+    """Seen from the top, metres."""
+
+    x1: float
+    x2: float
+    y1: float
+    y2: float
+
+
+@dataclass
+class Stripline:
+    """Strips in the middle between two ground planes in a box with metal side walls. The ports are the ends of the box in x: exactly one
+    strip must reach each of them; S-parameters refer to the impedances of these strips."""
+
+    box: Rectangle
+    height: float  # between the planes
+    strips: list[Rectangle]
+    vias: list[Rectangle] = field(default_factory=list)  # from the strip to both planes
+    er: float = 1.0
+    tan_d: float = 0.0
+    thickness: float = 0.0  # of the strips
+    sigma: float | None = None  # S/m of all metal, None: ideal
 
 
 def lines(breaks, step: float, sharp=(), finest: float = 0.1) -> np.ndarray:
@@ -92,16 +118,56 @@ def task(structure: Structure, freq_hz, height: float, order: int = 3, step: flo
 
     def boundary(centre):
         return np.where(centre[:, 2] < 1e-9, PORT_1, np.where(centre[:, 2] > 1e3 * ends[-1] - 1e-9, PORT_2, WALL))
+    materials = [{"Attributes": [n], "Permeability": 1.0, "Permittivity": e.real, "LossTan": -e.imag / e.real} for n, e in enumerate(fillings, 1)]
+    return _config(materials, freq_hz, order), box_mesh(1e3 * x, 1e3 * y, 1e3 * z, material, boundary)
+
+
+def _config(materials: list[dict], freq_hz, order: int, sigma: float | None = None) -> dict:
     config = {
         "Problem": {"Type": "Driven", "Verbose": 1, "Output": "out"},
         "Model": {"Mesh": "mesh.msh", "L0": 1e-3},
-        "Domains": {"Materials": [{"Attributes": [n], "Permeability": 1.0, "Permittivity": e.real, "LossTan": -e.imag / e.real}
-                                  for n, e in enumerate(fillings, 1)]},
+        "Domains": {"Materials": materials},
         "Boundaries": {"PEC": {"Attributes": [WALL]}, "WavePort": [{"Index": 1, "Attributes": [PORT_1], "Mode": 1, "Excitation": True},
                                                                    {"Index": 2, "Attributes": [PORT_2], "Mode": 1}]},
         "Solver": {"Order": order, "Device": "CPU",
                    "Driven": {"Samples": [{"Type": "Point", "Freq": [float(f) / 1e9 for f in np.atleast_1d(freq_hz)], "SaveStep": 0}], "AdaptiveTol": 1e-4},
                    "Linear": {"Type": "Default", "KSPType": "GMRES", "Tol": 1e-8, "MaxIts": 200}}}
+    if sigma:
+        del config["Boundaries"]["PEC"]
+        config["Boundaries"] |= {"Conductivity": [{"Attributes": [WALL], "Conductivity": sigma}], "WavePortPEC": {"Attributes": [WALL]}}
+    return config
+
+
+def stripline_task(board: Stripline, freq_hz, order: int = 2, step: float = 3e-3, finest: float = 1e-4) -> tuple[dict, str]:
+    """Configuration and mesh of a printed circuit. Only the upper half is calculated, the field is a mirror image below. `finest`: distance
+    of the grid lines at the edges of the strips."""
+    box, top = board.box, board.height / 2
+    metal = [*board.strips, *board.vias]
+    if any(r.x1 < box.x1 - 1e-12 or r.x2 > box.x2 + 1e-12 or r.y1 <= box.y1 or r.y2 >= box.y2 for r in metal):
+        raise ValueError("a strip outside of the box")
+    for wall, side in ((box.x1, "x1"), (box.x2, "x2")):
+        if sum(abs(getattr(r, side) - wall) < 1e-12 for r in board.strips) != 1:
+            raise ValueError("exactly one strip must reach every port")
+    edge_x = {v for r in metal for v in (r.x1, r.x2)} - {box.x1, box.x2}
+    edge_y, thick = {v for r in metal for v in (r.y1, r.y2)}, board.thickness / 2
+    x, y = lines([box.x1, box.x2, *edge_x], step, edge_x, finest / step), lines([box.y1, box.y2, *edge_y], step, edge_y, finest / step)
+    z = lines([0, thick, top], step, {thick}, finest / step)
+    cx, cy, cz = ((v[1:] + v[:-1]) / 2 for v in (x, y, z))
+
+    def covered(rectangles, px, py) -> np.ndarray:
+        return np.any([(px > r.x1) & (px < r.x2) & (py > r.y1) & (py < r.y2) for r in rectangles] or [np.zeros(np.broadcast(px, py).shape, bool)], axis=0)
+    strips, vias = (covered(r, cx[:, None], cy[None, :]) for r in (metal, board.vias))
+    material = np.where(vias[:, :, None] | strips[:, :, None] & (cz < thick), 0, 1)
+
+    def boundary(centre):
+        px, py, pz = 1e-3 * centre.T
+        below = (pz < 1e-12) & ~covered(metal, px, py)
+        return np.select([below, px < box.x1 + 1e-12, px > box.x2 - 1e-12], [MIRROR, PORT_1, PORT_2], WALL)
+    material_of = [{"Attributes": [1], "Permeability": 1.0, "Permittivity": board.er, "LossTan": board.tan_d}]
+    config = _config(material_of, freq_hz, order, board.sigma)
+    config["Boundaries"]["PMC"] = {"Attributes": [MIRROR]}
+    # boxes at the edges are long and thin, the default preconditioner then needs many steps
+    config["Solver"]["Linear"] |= {"Type": "SuperLU", "ComplexCoarseSolve": True}
     return config, box_mesh(1e3 * x, 1e3 * y, 1e3 * z, material, boundary)
 
 
@@ -176,8 +242,8 @@ def run(config: dict, mesh: str | bytes, keep: bool = False, **where) -> dict[st
         _call([*ssh, f"cd {shlex.quote(folder)} && (setsid nohup sh -c {shlex.quote(inner)} < /dev/null > /dev/null 2>&1 & echo $! > pid)"], 30)
         try:
             code = _wait([*ssh, f"cat {shlex.quote(folder)}/code 2> /dev/null; true"], seconds + 3600)  # may wait for another run
-        except KeyboardInterrupt:
-            _call([*ssh, f"kill -- -$(cat {shlex.quote(folder)}/pid)"], 30)
+        except KeyboardInterrupt:  # the whole session: timeout and mpirun make groups of their own
+            _call([*ssh, f"pkill -s $(cat {shlex.quote(folder)}/pid); true"], 30)  # it may have ended just now
             raise
         log = _call([*ssh, f"cat {shlex.quote(folder)}/log.txt"], 60)
         if code:
@@ -199,8 +265,17 @@ def read_s(table: str) -> tuple[np.ndarray, ...]:
 def simulate(structure: Structure, freq_hz, height: float, order: int = 3, step: float = 4e-3, **where):
     """S11 and S21 of the TE10 mode, as `hplane.s_parameters`. The sign of S21 is free: Palace chooses the direction of the field at
     every port on its own. `where`: see `settings`."""
+    return _simulated(task(structure, freq_hz, height, order, step), freq_hz, where)
+
+
+def simulate_stripline(board: Stripline, freq_hz, order: int = 2, step: float = 3e-3, finest: float = 1e-4, **where):
+    """S11 and S21 between the strips at the two ports; the phases include the strips up to the ends of the box."""
+    return _simulated(stripline_task(board, freq_hz, order, step, finest), freq_hz, where)
+
+
+def _simulated(ready: tuple[dict, str], freq_hz, where: dict):
     freq = np.atleast_1d(np.asarray(freq_hz, float))
-    f, s11, s21 = read_s(run(*task(structure, freq, height, order, step), **where)["port-S.csv"])
+    f, s11, s21 = read_s(run(*ready, **where)["port-S.csv"])
     if f.size != freq.size or not np.allclose(f, freq, rtol=1e-6):
         raise RuntimeError("Palace calculated other frequencies than asked, they must rise")
     return s11, s21
