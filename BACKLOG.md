@@ -26,10 +26,15 @@ The order is a proposal.
 
 ## Palace
 
-- [ ] **Link to Palace** (three-dimensional finite elements, by AWS). The user has installed it on another, powerful computer (2026-12-27).
-      Needed: how to reach that computer, a mesh from our geometry, the task and the results in our formats, a card.
-      First check: a waveguide filter that HPlane already solves. Then: printed filters found by `on-synthesis`, and transitions between
-      technologies, for example from microstrip to a waveguide in metallized ceramics.
+- [x] **Link to Palace** (three-dimensional finite elements, by AWS), first version, 2026-12-27: SSH, settings, mesh of boxes, waveguide filters. Agrees
+      with HPlane within 0.006.
+- [ ] **Version 2: a queue of tasks** (wish of the user, 2026-12-27), so that nothing waits: `submit` gives a number at once, `status`, `result`, `cancel`.
+      The runs already go on without the connection and wait for each other by a lock. Missing: order and list of the tasks, survival of a restart there,
+      several small runs side by side if that is faster (12 processes are refused, there are 6 cores), and use from the optimizer.
+- [ ] **Printed filters**: strips without thickness between the grid lines as metal faces, vias, layers, lumped or wave ports. Boxes are enough for the ring
+      filter of `on-synthesis`. First check: impedance of a stripline against Planar.
+- [ ] Round shapes: needs Gmsh.
+- [ ] Transitions between technologies, for example from microstrip to a waveguide in metallized ceramics.
 
 ## Planar conductors of any shape
 
@@ -49,6 +54,8 @@ The order is a proposal.
 
 - [ ] A check with a three-dimensional solver of somebody else, for example openEMS: HPlane and HGrid share the
       two-dimensional model and the description of the structure.
+- [ ] **Number of modes by the size of the guide.** 550 per metre are too few for WR-90 with irises: S is off by 0.065, with 4000 by 0.005 (against Palace,
+      2026-12-27). The user has to know it now; the default should follow the narrowest opening.
 - [ ] Loss in the walls.
 - [ ] Speed: use the symmetry of the filter and a frequency sweep with fewer points.
 

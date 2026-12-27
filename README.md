@@ -9,6 +9,7 @@ checks, known gaps.
 | [HPlane](cards/hplane.json) | S11 and S21 of waveguide filters whose shape does not change along the height |
 | [HGrid](cards/hgrid.json) | The same structures on a grid of finite differences: slower, less accurate, checks HPlane |
 | [Planar](cards/planar.json) | Microstrip and stripline: impedance, effective permittivity and loss of one strip or a pair, several coupled strips, open ends, steps, bends, vias |
+| [Palace](cards/palace.json) | Link to the finite element program Palace on another computer: three-dimensional, slow, checks the others |
 
 HPlane and HGrid take the same description of a structure (`structure.py`).
 
@@ -21,6 +22,14 @@ Rules:
 
 Used by `article-rag` (`scripts/simulate_hplane.py`, `src/article_rag/planar.py`); the results go to `circuit-cards`. `article-rag` looks for this
 folder next to itself; another place is set in its `.env` as `ON_SIMULATORS`.
+
+## Palace on another computer
+
+SSH must log in there by key. Copy the settings you want to change from `palace.default.json` to `palace.local.json` (not in git), at least `host`,
+`user` and `command`; every setting can also be given in the command line.
+
+    python scripts/run_palace.py --check
+    python scripts/run_palace.py my_filter.json --host 192.168.0.7 --processes 4
 
 Plans: [BACKLOG.md](BACKLOG.md).
 

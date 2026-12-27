@@ -1,0 +1,9 @@
+{
+ "host": "localhost",
+ "user": "",
+ "port": 22,
+ "command": "palace",
+ "folder": "on-runs",
+ "processes": 6,
+ "timeout": 600
+}

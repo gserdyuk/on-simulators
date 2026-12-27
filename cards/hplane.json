@@ -47,10 +47,12 @@
  "checks": [
   "dielectric slab in a waveguide: agrees with the formula (tests/test_hplane.py)",
   "steps with holes: agrees with HGrid, which uses another method: S differs by up to 0.015 on a 0.5 mm grid; the same test covers three filters (tests/test_hplane_against_hgrid.py)",
+  "filter with three irises in WR-90: agrees with Palace within 0.006 (tests/test_palace.py)",
   "power is conserved without loss (tests/test_hplane.py)",
   "three filters of arXiv 1909.00723 with er = 2.55: centre within 5 MHz and bandwidth within 3 MHz of the design; er was fitted, the article states 3.55"
  ],
  "known_gaps": [
+  "the default of 550 modes per metre is meant for guides like WR-229; for three irises in WR-90 S is off by 0.065, take 4000 there (error 0.005 against Palace)",
   "for the same filters the return loss is 10, 15 and 18 dB instead of the stated 20 dB; the cause is not known"
  ],
  "settings": "the results above use 1 mm slices; 550 modes per metre of width and 1 mm slices; finer settings (900 and 0.5 mm) change the S11 peaks of these filters by no more than 0.2 dB",
