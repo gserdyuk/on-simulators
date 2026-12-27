@@ -22,6 +22,13 @@ The order is a proposal.
 - [ ] **From a device card to a problem.** The symbols of an article (`l1`, `r2`) do not say where a part is. Decide
       whether the device card should hold the geometry itself; this belongs to `article-rag` and `circuit-cards`.
 
+## Palace
+
+- [ ] **Link to Palace** (three-dimensional finite elements, by AWS). The user has installed it on another, powerful computer (2026-12-27).
+      Needed: how to reach that computer, a mesh from our geometry, the task and the results in our formats, a card.
+      First check: a waveguide filter that HPlane already solves. Then: printed filters found by `on-synthesis`, and transitions between
+      technologies, for example from microstrip to a waveguide in metallized ceramics.
+
 ## Planar conductors of any shape
 
 - [ ] **Stripline and microstrip of any shape in the top view** (wish of 2026-12-26): bends, hairpins, open loops, taps,
