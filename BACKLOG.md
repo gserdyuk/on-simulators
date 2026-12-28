@@ -48,6 +48,10 @@ The order is a proposal.
       | tetrahedra, 0.2 mm | 3 | 368 000 | 20-24 | 295 s | 26.37 | 21.44 |
 
       Boxes stay: they may be thin across an edge and long along it, tetrahedra may not. For a first look take boxes with 0.2 mm, half the time.
+- [ ] Nested boxes (`nested.py`, `nested=True`), 2026-12-28: small boxes only near the strips, corners hang on the faces of large ones; format MFEM NC v1.1.
+      Ring filter: 4,626 boxes instead of 10,235, corners 7,007 instead of 13,187, the same sizes at the edges. The file is checked only by our own
+      reader (`tests/test_nested.py`, it follows the code of MFEM 4.10). **Not yet run in Palace**: does it read the file, also at the wave ports,
+      and are time and accuracy better than in the table above? `python scripts/check_ring_filter.py --nested` in `on-synthesis`, expected 120 s.
 - [ ] Two box meshes, 0.2 and 0.1 mm, continued in a straight line to 0 give 23.3 and 25.7 dB, close to the best run in a third of its time. One case only: check
       on another circuit before it is used.
 - [ ] Round and slanted shapes with `tetrahedra`: round vias, mitred corners.

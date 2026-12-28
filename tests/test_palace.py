@@ -296,6 +296,12 @@ def test_palace_agrees_with_planar(there):
     assert abs(s11) ** 2 + abs(s21) ** 2 == pytest.approx(1, abs=1e-6)
 
 
+def test_nested_boxes_give_the_same(there):
+    board, f = line_with_a_narrow_part(thickness=0.035 * MM), [2.8e9, 3.4e9]
+    graded, nested = (palace.simulate_stripline(board, f, finest=2e-4, nested=n) for n in (False, True))
+    assert abs(np.abs(graded) - np.abs(nested)).max() < 0.01
+
+
 def test_cancel_stops_everything(there, monkeypatch):
     """An interrupted run must not go on there: the next one would wait for it."""
     seen = []

@@ -37,6 +37,7 @@ from pathlib import Path
 
 import numpy as np
 
+from .nested import nested_mesh
 from .structure import Structure
 
 VERSION = 1  # goes up when results change; also in the card
@@ -203,9 +204,41 @@ def tetrahedra(board: Stripline, step: float = 3e-3, finest: float = 1e-4, growt
         gmsh.finalize()
 
 
-def stripline_task(board: Stripline, freq_hz, order: int = 2, step: float = 3e-3, finest: float = 1e-4) -> tuple[dict, str]:
+def _edges(plan: np.ndarray, x: np.ndarray, y: np.ndarray) -> list[np.ndarray]:
+    """Edges of the metal seen from the top, `plan[i, j]` between the lines. Two tables, of those across x and across y: place, from, to."""
+    out = []
+    for p, along, across in ((plan, x, y), (plan.T, y, x)):
+        rows = []
+        for i in np.flatnonzero((p[1:] != p[:-1]).any(axis=1)):
+            change = np.diff(np.concatenate([[0], (p[i] != p[i + 1]).astype(int), [0]]))
+            rows += [(along[i + 1], across[a], across[b]) for a, b in zip(np.flatnonzero(change == 1), np.flatnonzero(change == -1))]
+        out.append(np.array(rows).reshape(-1, 3))
+    return out
+
+
+def _cells(axes, edges, thick: float, step: float, finest: float):
+    """The rule of `lines` for the boxes of `nested_mesh`, but with the true distance to the edges of the strips, not along one axis only."""
+    def gap(low, high, a, b):  # between two intervals
+        return np.maximum(0, np.maximum(a - high, low - b))
+
+    def wanted(box, axis: int) -> float:
+        low, high = ([v[side[end]] for v, side in zip(axes, box)] for end in (0, 1))
+        at = low[axis] + (high[axis] - low[axis]) * (np.arange(32) + 0.5) / 32
+        if axis < 2:
+            place, a, b = edges[axis].T
+            aside = np.hypot(gap(low[1 - axis], high[1 - axis], a, b), max(0, low[2] - thick))
+            far = np.hypot(at[:, None] - place, aside).min(axis=1, initial=np.inf)
+        else:
+            aside = min(np.hypot(gap(low[d], high[d], e[:, 0], e[:, 0]), gap(low[1 - d], high[1 - d], e[:, 1], e[:, 2])).min(initial=np.inf)
+                        for d, e in enumerate(edges))
+            far = np.hypot(at - thick, aside)
+        return (high[axis] - low[axis]) * np.mean(1 / np.minimum(step, finest + 0.5 * far))
+    return wanted
+
+
+def stripline_task(board: Stripline, freq_hz, order: int = 2, step: float = 3e-3, finest: float = 1e-4, nested: bool = False) -> tuple[dict, str]:
     """Configuration and mesh of a printed circuit. Only the upper half is calculated, the field is a mirror image below. `finest`: distance
-    of the grid lines at the edges of the strips."""
+    of the grid lines at the edges of the strips. `nested`: small boxes only near the strips, not from wall to wall (see `nested.py`)."""
     box, top = board.box, board.height / 2
     metal = [*board.strips, *board.vias]
     if any(r.x1 < box.x1 - 1e-12 or r.x2 > box.x2 + 1e-12 or r.y1 <= box.y1 or r.y2 >= box.y2 for r in metal):
@@ -233,6 +266,9 @@ def stripline_task(board: Stripline, freq_hz, order: int = 2, step: float = 3e-3
     config["Boundaries"]["PMC"] = {"Attributes": [MIRROR]}
     # boxes at the edges are long and thin, the default preconditioner then needs many steps
     config["Solver"]["Linear"] |= {"Type": "SuperLU", "ComplexCoarseSolve": True}
+    if nested:
+        wanted = _cells((x, y, z), _edges(covered(metal, cx[:, None], cy[None, :]), x, y), thick, step, finest)
+        return config, nested_mesh(1e3 * x, 1e3 * y, 1e3 * z, material, boundary, wanted)
     return config, box_mesh(1e3 * x, 1e3 * y, 1e3 * z, material, boundary)
 
 
@@ -381,9 +417,9 @@ def simulate(structure: Structure, freq_hz, height: float, order: int = 3, step:
     return _simulated(task(structure, freq_hz, height, order, step), freq_hz, where)
 
 
-def simulate_stripline(board: Stripline, freq_hz, order: int = 2, step: float = 3e-3, finest: float = 1e-4, **where):
+def simulate_stripline(board: Stripline, freq_hz, order: int = 2, step: float = 3e-3, finest: float = 1e-4, nested: bool = False, **where):
     """S11 and S21 between the strips at the two ports; the phases include the strips up to the ends of the box. `where`: as in `simulate`."""
-    return _simulated(stripline_task(board, freq_hz, order, step, finest), freq_hz, where)
+    return _simulated(stripline_task(board, freq_hz, order, step, finest, nested), freq_hz, where)
 
 
 def _simulated(ready: tuple[dict, str], freq_hz, where: dict):
