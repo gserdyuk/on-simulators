@@ -67,19 +67,24 @@ class _Tree:
     def leaves(self) -> list[int]:
         return [n for n, h in enumerate(self.halves) if h is None and self.inside(n).max() > 0]
 
-    def fill(self, around: np.ndarray, kinds) -> None:
-        """Divide the faces on walls of these `kinds` along all lines."""
-        todo = self.leaves()
-        while todo:
-            n = todo.pop()
-            box = self.boxes[n]
+    def fill(self, around: np.ndarray, kind: int) -> bool:
+        """Continue every line that ends inside of the walls of this `kind` up to their borders. True if something was divided."""
+        there = {}  # box: axis across the wall
+        for n in self.leaves():
             for d in range(3):
-                beside = [[side[0] + 1] * 2 for side in box]
-                beside[d] = [box[d][0], box[d][1] + 1]
-                long = [e for e in range(3) if e != d and box[e][1] - box[e][0] > 1]
-                if long and np.isin(around[tuple(beside)], kinds).any():
-                    todo += self.split(n, long[0])
+                beside = [[side[0] + 1] * 2 for side in self.boxes[n]]
+                beside[d] = [self.boxes[n][d][0], self.boxes[n][d][1] + 1]
+                if (around[tuple(beside)] == kind).any():
+                    there[n] = d
+        used = [{end for n, d in there.items() if d != e for end in self.boxes[n][e]} for e in range(3)]
+        todo, before = list(there.items()), len(self.boxes)
+        while todo:
+            n, d = todo.pop()
+            for e in range(3):
+                if e != d and used[e].intersection(range(self.boxes[n][e][0] + 1, self.boxes[n][e][1])):
+                    todo += [(m, d) for m in self.split(n, e)]
                     break
+        return len(self.boxes) > before
 
     def fit(self, around: np.ndarray) -> None:
         """Divide until every face and every edge touches only one kind of surroundings, and of two faces that touch one contains the other.
@@ -169,8 +174,9 @@ def nested_mesh(x, y, z, material: np.ndarray, boundary, wanted, ports=()) -> st
             where[d] = [0] if end == 0 else [around.shape[d] - 1]
             around[tuple(where)] = kinds
     tree = _Tree(axes, material, wanted)
-    tree.fill(around, list(ports))
     tree.fit(around)
+    while any([tree.fill(around, kind) for kind in ports]):
+        tree.fit(around)
 
     # boxes with metal somewhere inside are left out, their halves without it are then the roots
     whole = [False] * len(tree.boxes)

@@ -55,10 +55,15 @@ The order is a proposal.
       Ring filter: 4,958 boxes instead of 10,235, half the unknowns and less than half the time, S21 within 0.2 dB of the graded mesh (table above).
       No corner may hang on a wave port: MFEM 4.10 takes the port out as a mesh of its own and cannot read faces there which are divided along one axis
       (`ParentFaceNodes`). MFEM also warns that it cannot prune such meshes: every process keeps the whole tree.
+      The ring folded into 8 upright strips: 9,406 boxes instead of 23,815, 170 s instead of 373 s, |S| the same within 0.001 at 63 frequencies. The more strips,
+      the more it gains: 2.1 times fewer boxes for 2 strips, 2.6 for 10. With only the needed lines on the ports 9,193 boxes, 139 s.
+- [x] The queue went on by itself after a real power cut, 2026-12-28: the interrupted run began anew as soon as a waiting `result` reached the computer again.
 - [ ] Nested boxes for waveguide filters (`task`); a circuit with few strips on a large board, where they should gain more.
 - [ ] Two box meshes, 0.2 and 0.1 mm, continued in a straight line to 0 give 23.3 and 25.7 dB, close to the best run in a third of its time. One case only: check
       on another circuit before it is used.
 - [ ] Round and slanted shapes with `tetrahedra`: round vias, mitred corners.
+- [ ] Strips at 45 degrees and mitred corners in a nested mesh: prisms (triangles seen from the top, pulled up through the layers) next to the slanted
+      edge, boxes elsewhere; the upright sides of both are rectangles and fit. Tetrahedra next to boxes would need pyramids between them.
 - [ ] Transitions between technologies, for example from microstrip to a waveguide in metallized ceramics.
 
 ## Planar conductors of any shape
