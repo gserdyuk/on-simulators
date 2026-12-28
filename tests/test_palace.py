@@ -106,6 +106,24 @@ def test_mesh_of_a_stripline(thickness, tetrahedra):
     assert config["Boundaries"]["PMC"]["Attributes"] == [palace.MIRROR]
 
 
+def test_a_fan_of_metal():
+    """A polygon takes the volume and the surface of its metal away, and only `shapes_task` takes it."""
+    pytest.importorskip("gmsh")
+    board = line_with_a_narrow_part(thickness=0.035 * MM)
+    without = palace.shapes_task(board, 1e9, finest=3e-4, growth=1)[1]
+    board.shapes = [[(8 * MM, 0.0), (10 * MM, 3 * MM), (6 * MM, 3 * MM)]]  # its tip lies on the narrow strip
+    config, mesh = palace.shapes_task(board, 1e9, finest=3e-4, growth=1)
+    assert config["Boundaries"]["PMC"]["Attributes"] == [palace.MIRROR]
+
+    def volume(text):
+        points, elements = read_mesh(text)
+        return sum(abs(np.linalg.det(points[np.array(e[5:]) - 1][1:] - points[e[5] - 1])) / 6 for e in elements if e[1] == 4)
+    outside = 6 * (1 - (0.135 / 3) ** 2)
+    assert volume(without) - volume(mesh) == pytest.approx(outside * 0.0175, rel=1e-3)
+    with pytest.raises(ValueError, match="shapes_task"):
+        palace.stripline_task(board, 1e9)
+
+
 def test_a_port_needs_one_strip():
     board = line_with_a_narrow_part()
     board.strips.pop()

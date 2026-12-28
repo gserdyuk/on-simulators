@@ -81,6 +81,7 @@ class Stripline:
     thickness: float = 0.0  # of the strips
     sigma: float | None = None  # S/m of all metal, None: ideal
     mitres: list[Mitre] = field(default_factory=list)
+    shapes: list[list[tuple[float, float]]] = field(default_factory=list)  # more metal: corners x, y of polygons, for `shapes_task` only
 
 
 def lines(breaks, step: float, sharp=(), finest: float = 0.1) -> np.ndarray:
@@ -179,7 +180,13 @@ def tetrahedra(board: Stripline, step: float = 3e-3, finest: float = 1e-4, growt
 
         def block(r: Rectangle, height: float):
             return 3, occ.addBox(1e3 * r.x1, 1e3 * r.y1, 0, 1e3 * (r.x2 - r.x1), 1e3 * (r.y2 - r.y1), height)
-        metal = [*(block(r, thick) for r in board.strips), *(block(r, top) for r in board.vias)]
+        def prism(corners):
+            points = [occ.addPoint(1e3 * x, 1e3 * y, 0) for x, y in corners]
+            sides = [occ.addLine(a, b) for a, b in zip(points, points[1:] + points[:1])]
+            return next(e for e in occ.extrude([(2, occ.addPlaneSurface([occ.addCurveLoop(sides)]))], 0, 0, thick) if e[0] == 3)
+        if board.mitres:
+            raise ValueError("no mitres here, draw the strip as one of `shapes`")
+        metal = [*(block(r, thick) for r in board.strips), *map(prism, board.shapes), *(block(r, top) for r in board.vias)]
         air, _ = occ.cut([block(box, top)], metal)
         occ.synchronize()
         ends, eps = (1e3 * box.x1, 1e3 * box.x2), 1e-5
@@ -289,6 +296,8 @@ def stripline_task(board: Stripline, freq_hz, order: int = 2, step: float = 3e-3
     for wall, side in ((box.x1, "x1"), (box.x2, "x2")):
         if sum(abs(getattr(r, side) - wall) < 1e-12 for r in board.strips) != 1:
             raise ValueError("exactly one strip must reach every port")
+    if board.shapes:
+        raise ValueError("shapes need shapes_task")
     if board.mitres and not nested:
         raise ValueError("mitres need nested boxes")
     edge_x = {v for r in metal for v in (r.x1, r.x2)} - {box.x1, box.x2}
@@ -329,6 +338,14 @@ def stripline_task(board: Stripline, freq_hz, order: int = 2, step: float = 3e-3
         wanted = _cells((x, y, z), _edges(strip(cx[:, None], cy[None, :]), x, y), thick, step, finest)
         return config, nested_mesh(1e3 * x, 1e3 * y, 1e3 * z, halves[0], boundary, wanted, (PORT_1, PORT_2), (kind, halves[1]))
     return config, box_mesh(1e3 * x, 1e3 * y, 1e3 * z, material, boundary)
+
+
+def shapes_task(board: Stripline, freq_hz, order: int = 2, step: float = 3e-3, finest: float = 1e-4, growth: float = 0.5) -> tuple[dict, str]:
+    """As `stripline_task`, for a board with `shapes`: tetrahedra instead of boxes. Slower than boxes at the same accuracy."""
+    config = _config([{"Attributes": [1], "Permeability": 1.0, "Permittivity": board.er, "LossTan": board.tan_d}], freq_hz, order, board.sigma)
+    config["Boundaries"]["PMC"] = {"Attributes": [MIRROR]}
+    config["Solver"]["Linear"] |= {"Type": "SuperLU", "ComplexCoarseSolve": True}
+    return config, tetrahedra(board, step, finest, growth)
 
 
 def _call(command: list[str], timeout: float, data: bytes = b"") -> bytes:

@@ -7,7 +7,7 @@
  "purpose": "link to Palace, a finite element program by AWS, on another computer over SSH; checks our own simulators and calculates what they cannot",
  "method": "High-order finite elements on a mesh of boxes that we build; adaptive frequency sweep. The runs stand in a queue there and go one at a time, also without the connection.",
  "call": "simulate(structure, freq_hz, height, order=3, step=0.004) -> (s11, s21)",
- "more_calls": ["simulate_stripline(board, freq_hz, order=2, step=0.003, finest=0.0001): strips in the middle between two ground planes, with vias and losses", "run(config, mesh): any Palace configuration with a mesh, gives the tables and the log", "submit(config, mesh, label, expected) -> name, status(), result(name), cancel(name), remove(name): the queue; expected: seconds, the limit is twice as much", "box_mesh, lines: a mesh of boxes", "stripline_task(..., nested=False): the older mesh with lines from wall to wall, the same result in twice the time; Stripline.mitres: cut outer corners", "tetrahedra(board, step, finest, growth): another mesh of the same stripline, needs gmsh; for straight strips boxes are better", "version: check of the connection", "settings: where Palace is, palace.default.json and over it palace.local.json"],
+ "more_calls": ["simulate_stripline(board, freq_hz, order=2, step=0.003, finest=0.0001): strips in the middle between two ground planes, with vias and losses", "run(config, mesh): any Palace configuration with a mesh, gives the tables and the log", "submit(config, mesh, label, expected) -> name, status(), result(name), cancel(name), remove(name): the queue; expected: seconds, the limit is twice as much", "box_mesh, lines: a mesh of boxes", "stripline_task(..., nested=False): the older mesh with lines from wall to wall, the same result in twice the time; Stripline.mitres: cut outer corners", "shapes_task(board, freq_hz, order, step, finest, growth): the same for a board with Stripline.shapes, metal of any polygon, for example a fan; tetrahedra, needs gmsh, slower than boxes", "version: check of the connection", "settings: where Palace is, palace.default.json and over it palace.local.json"],
  "inputs": {
   "units": "metres, hertz",
   "structure": "as in HPlane, without ellipses",
@@ -25,7 +25,7 @@
   "# s11, s21 = simulate(...) with the same arguments runs it on the other computer"
  ],
  "suitable_for": ["waveguide filters of rectangular pieces, also filled with a dielectric", "stripline circuits of rectangular strips and vias, two ports at opposite ends", "any task with a ready mesh, by run"],
- "not_for": ["search and optimization: a waveguide filter takes 5-60 s, a printed one minutes", "round and slanted shapes, microstrip: the mesh for them is not written yet"],
+ "not_for": ["search and optimization: a waveguide filter takes 5-60 s, a printed one minutes", "round vias, microstrip: the mesh for them is not written yet"],
  "checks": ["filter with three irises in WR-90, 9.5-11 GHz: S differs from HPlane with 4000 modes per metre by 0.005 (order 4) and from order 4 to 3 by 0.006", "stripline: ratio of the impedances of two widths agrees with Planar within 0.3 % (tests/test_palace.py)", "volume and surface of the mesh (tests/test_palace.py)"],
  "settings": "1050 boxes, 16 frequencies, 6 processes on a Xeon E5-1650 v2: order 2 about 5 s, error 0.025; order 3 about 16 s, 0.006; order 4 about a minute. Stripline ring filter 17 x 19 mm, 10000 boxes, order 2: 3-5 minutes",
  "written_by": "claude-opus-5-6",
