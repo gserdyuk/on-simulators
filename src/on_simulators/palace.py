@@ -3,8 +3,9 @@
 `simulate` takes the waveguide structures of HPlane without ellipses and gives the same S11 and S21: a check of HPlane by
 a program written by others. `box_mesh` and `run` are for any task: a mesh of boxes, a Palace configuration, the tables it wrote.
 
-Where Palace is and how much of that computer to use: `palace.default.json` in the root of the repository has the defaults and is in git;
-`palace.local.json` next to it, not in git, has your own values; named arguments (`host="192.168.0.7"`) are stronger than both.
+Where Palace is and how much of that computer to use: `palace.default.json` next to this file has the defaults;
+`palace.local.json` has your own values: in the root of the repository, not in git, or, if the package is installed, in the folder `.on-simulators`
+of your home; the environment variable PALACE_SETTINGS names another file. Named arguments (`host="192.168.0.7"`) are stronger than both.
 
     host, user, port    address, name and port of SSH; without a user SSH decides itself
     command             full path of the program `palace` there
@@ -43,7 +44,8 @@ from .structure import Structure
 VERSION = 2  # goes up when results change; also in the card
 ROOT = Path(__file__).parents[2]
 QUEUE = Path(__file__).with_name("palace_queue.sh")
-DEFAULTS, OWN = ROOT / "palace.default.json", ROOT / "palace.local.json"
+DEFAULTS = Path(__file__).with_name("palace.default.json")
+OWN = Path(os.environ.get("PALACE_SETTINGS") or (ROOT if (ROOT / "pyproject.toml").is_file() else Path.home() / ".on-simulators") / "palace.local.json")
 PORT_1, PORT_2, WALL, MIRROR = 1, 2, 3, 4  # attributes of the boundary; MIRROR: the middle plane of a stripline
 
 
@@ -485,6 +487,28 @@ def read_s(table: str) -> tuple[np.ndarray, ...]:
     """Frequencies in hertz and the columns of port-S.csv as complex numbers: S11, S21, ..."""
     rows = np.atleast_2d(np.array([[float(v) for v in line.split(",")] for line in table.strip().splitlines()[1:]]))
     return (rows[:, 0] * 1e9, *(10 ** (rows[:, n] / 20) * np.exp(1j * np.radians(rows[:, n + 1])) for n in range(1, rows.shape[1], 2)))
+
+
+def _columns(table: str) -> tuple[list[str], np.ndarray]:
+    head, *rows = table.strip().splitlines()
+    return [h.strip() for h in head.split(",")], np.array([[float(v) for v in r.split(",")] for r in rows]).reshape(len(rows), -1)
+
+
+def read_ports(table: str) -> tuple[np.ndarray, dict[tuple[int, int], np.ndarray]]:
+    """Frequencies in hertz and {(to, from): complex S} of port-S.csv, by the names of its columns: any number of ports, one or more of them excited."""
+    names, rows = _columns(table)
+    found = {}
+    for n, name in enumerate(names):
+        if m := re.search(r"S\[(\d+)\]\[(\d+)\]", name):
+            found.setdefault((int(m[1]), int(m[2])), {})["arg" in name.lower()] = rows[:, n]
+    return rows[:, 0] * 1e9, {k: 10 ** (v[False] / 20) * np.exp(1j * np.radians(v[True])) for k, v in found.items()}
+
+
+def read_modes(table: str) -> tuple[np.ndarray, np.ndarray]:
+    """Frequencies in hertz and Q of the resonances in eig.csv."""
+    names, rows = _columns(table)
+    at = lambda word: next(n for n, name in enumerate(names) if name.startswith(word))
+    return rows[:, at("Re{f}")] * 1e9, rows[:, at("Q")]
 
 
 def simulate(structure: Structure, freq_hz, height: float, order: int = 3, step: float = 4e-3, **where):

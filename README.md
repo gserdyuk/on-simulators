@@ -25,9 +25,15 @@ folder next to itself; another place is set in its `.env` as `ON_SIMULATORS`.
 
 Built for a private chain of tools for filters: names of other repositories in the plans and cards may lead nowhere.
 
+## In another project
+
+    uv add "on-simulators @ git+https://github.com/gserdyuk/on-simulators"
+
+Then `palace.local.json` is looked for in the folder `.on-simulators` of your home, or where the environment variable `PALACE_SETTINGS` says.
+
 ## Palace on another computer
 
-SSH must log in there by key. Copy the settings you want to change from `palace.default.json` to `palace.local.json` (not in git), at least `host`,
+SSH must log in there by key. Copy the settings you want to change from `src/on_simulators/palace.default.json` to `palace.local.json` here (not in git), at least `host`,
 `user` and `command`; every setting can also be given in the command line.
 
     python scripts/run_palace.py --check

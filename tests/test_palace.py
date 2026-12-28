@@ -136,6 +136,15 @@ def test_table():
     assert np.allclose(f, [10e9, 11e9]) and np.allclose(s11, [0.1j, 1]) and np.allclose(s21, [-1, 0.01])
 
 
+def test_tables_of_any_ports_and_of_modes():
+    head = "f (GHz), |S[1][2]| (dB), arg(S[1][2]) (deg.), |S[2][2]| (dB), arg(S[2][2]) (deg.), |S[3][2]| (dB), arg(S[3][2]) (deg.)"
+    f, s = palace.read_ports(head + "\n 1.0, -20.0, 90.0, 0.0, 180.0, -40.0, 0.0\n")
+    assert np.allclose(f, 1e9) and set(s) == {(1, 2), (2, 2), (3, 2)}
+    assert np.allclose([s[1, 2][0], s[2, 2][0], s[3, 2][0]], [0.1j, -1, 0.01])
+    f, q = palace.read_modes("m, Re{f} (GHz), Im{f} (GHz), Q, Error (Bkwd.), Error (Abs.)\n 1, 0.4, 0.001, 200.0, 1e-9, 1e-9\n 2, 0.5, 0.001, 250.0, 1e-9, 1e-9\n")
+    assert np.allclose(f, [0.4e9, 0.5e9]) and np.allclose(q, [200, 250])
+
+
 def test_settings(tmp_path, monkeypatch):
     monkeypatch.setattr(palace, "OWN", tmp_path / "own.json")
     assert palace.settings() == json.loads(palace.DEFAULTS.read_text(encoding="utf-8"))
