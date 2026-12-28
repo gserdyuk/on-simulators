@@ -3,11 +3,10 @@ import numpy as np
 import pytest
 
 from on_simulators import palace
-from on_simulators.nested import FACES, cuts
+from on_simulators.nested import EDGES, FACES, PRISM_EDGES, PRISM_FACES, cuts
 
 MM = 1e-3
 R = palace.Rectangle
-EDGES = [(0, 1), (1, 2), (3, 2), (0, 3), (4, 5), (5, 6), (7, 6), (4, 7), (0, 4), (1, 5), (2, 6), (3, 7)]
 
 
 def ring(thickness=0.035):
@@ -30,6 +29,7 @@ class Mesh:
         elements = [[int(v) for v in r] for r in rows("elements")]
         self.halves = {n: e[4:] for n, e in enumerate(elements) if e[3]}
         self.leaves = {n: e[4:] for n, e in enumerate(elements) if not e[3]}
+        assert all(len(e) == (12 if e[2] == 5 else 10) for e in elements if not e[3])
         self.outer = {frozenset(map(int, r[2:])): int(r[0]) for r in rows("boundary")}
         self.node = {}
         self.points = [np.array(r, float) for r in rows("coordinates", 3)]
@@ -46,10 +46,10 @@ class Mesh:
         for i, (a, b, _) in parents.items():
             assert (a, b) not in self.node
             self.node[a, b] = i
-        self.edges = {tuple(sorted((c[a], c[b]))) for c in self.leaves.values() for a, b in EDGES}
+        self.edges = {tuple(sorted((c[a], c[b]))) for c in self.leaves.values() for a, b in (EDGES if len(c) == 8 else PRISM_EDGES)}
         self.faces = {}
         for n, c in self.leaves.items():
-            for f in FACES:
+            for f in FACES if len(c) == 8 else PRISM_FACES:
                 self.faces.setdefault(frozenset(c[k] for k in f), []).append((n, [c[k] for k in f]))
 
     def middle(self, a, b):
@@ -61,6 +61,9 @@ class Mesh:
         """The small faces on a large one, as NCMesh::TraverseQuadFace."""
         if level and frozenset(v) in self.faces:
             return [frozenset(v)]
+        if len(v) == 3:
+            assert not any(tuple(sorted((v[k], v[k - 1]))) in self.node for k in range(3))
+            return []
         e = [self.node.get(tuple(sorted((v[k], v[(k + 1) % 4])))) for k in range(4)]
         upright = e[0] is not None and e[2] is not None and self.middle(e[0], e[2]) is not None
         level_ = e[1] is not None and e[3] is not None and self.middle(e[1], e[3]) is not None
@@ -78,7 +81,7 @@ class Mesh:
 
     def area(self, face):
         p = self.points[self.faces[face][0][1]]
-        return np.linalg.norm(np.cross(p[1] - p[0], p[3] - p[0]))
+        return np.linalg.norm(np.cross(p[1] - p[0], p[-1] - p[0])) / (2 if len(p) == 3 else 1)
 
 
 def check(mesh: Mesh) -> dict:
@@ -90,7 +93,7 @@ def check(mesh: Mesh) -> dict:
     assert min(halves) >= roots  # the roots come first
     volume = 0
     for c in mesh.leaves.values():
-        v = np.linalg.det(p[c][[1, 3, 4]] - p[c][0])
+        v = np.linalg.det(p[c][[1, 3, 4]] - p[c][0]) if len(c) == 8 else np.linalg.det(p[c][[1, 2, 3]] - p[c][0]) / 2
         assert v > 0
         volume += v
     # every face: two boxes, or a wall, or a part of a large face, or a large face with parts all over it
@@ -108,6 +111,9 @@ def check(mesh: Mesh) -> dict:
     # every corner on an edge is known to this edge
     ends = np.array(sorted(mesh.edges))
     for a, b in ends:
+        if np.count_nonzero(abs(p[a] - p[b]) > 1e-9) > 1:
+            assert (a, b) not in mesh.node
+            continue
         d = int(np.argmax(abs(p[b] - p[a])))
         others = [e for e in range(3) if e != d]
         low, high = sorted((p[a][d], p[b][d]))
@@ -121,7 +127,7 @@ def check(mesh: Mesh) -> dict:
 
 def graded(board):
     """The same numbers of the graded mesh."""
-    rows = palace.stripline_task(board, 1e9)[1].splitlines()
+    rows = palace.stripline_task(board, 1e9, nested=False)[1].splitlines()
     n, m = rows.index("$Nodes"), rows.index("$Elements")
     p = np.array([[float(v) for v in r.split()[1:]] for r in rows[n + 2:rows.index("$EndNodes")]])
     volume, areas, boxes = 0, {}, 0
@@ -143,7 +149,7 @@ def test_cuts():
 @pytest.mark.parametrize("thickness", [0.035, 0])
 def test_nested_mesh(thickness):
     board = ring(thickness)
-    config, text = palace.stripline_task(board, 1e9, nested=True)
+    config, text = palace.stripline_task(board, 1e9)
     mesh, (same, boxes) = Mesh(text), graded(board)
     found = check(mesh)
     assert found["volume"] == pytest.approx(same["volume"])
@@ -151,4 +157,22 @@ def test_nested_mesh(thickness):
     assert len(mesh.leaves) < 0.6 * boxes
     hanging = set(mesh.node.values())
     assert not any(face & hanging for face, a in mesh.outer.items() if a in (palace.PORT_1, palace.PORT_2))
-    assert config == palace.stripline_task(board, 1e9)[0]
+    assert config == palace.stripline_task(board, 1e9, nested=False)[0]
+
+
+@pytest.mark.parametrize("thickness", [0.035, 0])
+@pytest.mark.parametrize("sizes", [[(0.5, 0.5)], [(0.78, 0.78)], [(0.3, 0.6)]])
+def test_mitre(sizes, thickness):
+    """Against the same board without the mitre: a triangle of metal less."""
+    plain, board = ring(thickness), ring(thickness)
+    board.mitres = [palace.Mitre(12 * MM, 5 * MM, -a * MM, b * MM) for a, b in sizes]
+    was, now = (check(Mesh(palace.stripline_task(b, 1e9)[1])) for b in (plain, board))
+    prisms = [c for c in Mesh(palace.stripline_task(board, 1e9)[1]).leaves.values() if len(c) == 6]
+    (a, b), half = sizes[0], thickness / 2
+    assert prisms and now["volume"] - was["volume"] == pytest.approx(a * b / 2 * half, abs=1e-9)
+    more = {k: now["areas"][k] - was["areas"][k] for k in was["areas"]}
+    assert more[palace.MIRROR] == pytest.approx(a * b / 2)
+    assert more[palace.WALL] == pytest.approx(-a * b / 2 + (np.hypot(a, b) - a - b) * half)
+    assert more[palace.PORT_1] == pytest.approx(0, abs=1e-9) and more[palace.PORT_2] == pytest.approx(0, abs=1e-9)
+    with pytest.raises(ValueError, match="nested"):
+        palace.stripline_task(board, 1e9, nested=False)

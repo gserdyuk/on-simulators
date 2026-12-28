@@ -8,11 +8,19 @@ Corners of small boxes then hang on the faces and edges of large ones. The forma
 under Palace) can: "MFEM NC mesh v1.1", with the halves of every box and the two ends of the edge on which a corner hangs.
 
 Every axis has one tree of cuts, the same for all boxes: a box ends only where the tree cuts. So two neighbours either fit or one side is
-divided further, as MFEM needs it."""
+divided further, as MFEM needs it.
+
+Where a strip has a slanted edge, seen from the top, the boxes along it are cut from corner to corner into two prisms, in all layers: a prism
+fits to a box with its upright sides only."""
 import numpy as np
 
 CORNERS = [(0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0), (0, 0, 1), (1, 0, 1), (1, 1, 1), (0, 1, 1)]
 FACES = [(3, 2, 1, 0), (0, 1, 5, 4), (1, 2, 6, 5), (2, 3, 7, 6), (3, 0, 4, 7), (4, 5, 6, 7)]  # of the corners, as MFEM has them
+EDGES = [(0, 1), (1, 2), (3, 2), (0, 3), (4, 5), (5, 6), (7, 6), (4, 7), (0, 4), (1, 5), (2, 6), (3, 7)]
+PRISM_FACES = [(0, 2, 1), (3, 4, 5), (0, 1, 4, 3), (1, 2, 5, 4), (2, 0, 3, 5)]
+PRISM_EDGES = [(0, 1), (1, 2), (2, 0), (3, 4), (4, 5), (5, 3), (0, 3), (1, 4), (2, 5)]
+HALVES = {1: [((0, 0), (1, 0), (1, 1)), ((0, 0), (1, 1), (0, 1))],  # of a box seen from the top, cut from corner 0, 0 to 1, 1
+          2: [((0, 0), (1, 0), (0, 1)), ((1, 0), (1, 1), (0, 1))]}  # and from 1, 0 to 0, 1
 Box = tuple[tuple[int, int], tuple[int, int], tuple[int, int]]  # first and last line in x, y, z
 
 
@@ -32,7 +40,8 @@ def cuts(line: np.ndarray) -> dict[tuple[int, int], int]:
 class _Tree:
     """Boxes and their halves. `boxes[n]`, `halves[n]`: None or (axis, low, high), `parent[n]`."""
 
-    def __init__(self, axes, material: np.ndarray, wanted):
+    def __init__(self, axes, material: np.ndarray, wanted, cut):
+        """`material`: any number of its own for every kind of cell, 0 is metal. `cut[i, j]`: a cell that must stay alone in its layer."""
         self.cut, self.material = [cuts(v) for v in axes], material
         self.boxes, self.halves, self.parent = [tuple((0, len(v) - 1) for v in axes)], [None], [-1]
         todo = [0]
@@ -45,6 +54,8 @@ class _Tree:
             cells = {d: wanted(box, d) for d in free}
             if inside.min() != inside.max():
                 free = [d for d in free if np.diff(inside, axis=d).any()]
+            elif cut[box[0][0], box[1][0]] and inside[:, :, 0].size > 1:
+                free = [d for d in free if d < 2]
             else:
                 free = [d for d in free if cells[d] > 1 + 1e-6]
             if free:
@@ -117,33 +128,38 @@ class _Tree:
                 self.split(n, d)
 
 
-def _corners(box: Box) -> list[tuple[int, int, int]]:
-    return [tuple(box[d][c[d]] for d in range(3)) for c in CORNERS]
+def _corners(box: Box, half=None) -> list[tuple[int, int, int]]:
+    """Of a box, or of the prism over a half of it."""
+    plan = [(c[0], c[1], c[2]) for c in CORNERS] if half is None else [(*c, k) for k in (0, 1) for c in half]
+    return [tuple(box[d][c[d]] for d in range(3)) for c in plan]
 
 
-def _parents(boxes: list[Box], cut, shape) -> dict:
-    """The corners which hang on an edge, or on a line across a face: corner -> its two parents on the same line."""
-    corners = {c for box in boxes for c in _corners(box)}
+def _parents(elements: list[list[tuple]], cut, shape) -> dict:
+    """The corners which hang on an edge, or on a line across a face: corner -> its two parents on the same line. `elements`: their corners."""
+    corners = {c for element in elements for c in element}
     interval = [{m: ab for ab, m in c.items()} for c in cut]
-    used = [np.zeros(shape, bool) for _ in range(3)]  # parts of lines which are edges of boxes
+    used = [np.zeros(shape, bool) for _ in range(3)]  # parts of lines which are edges of elements
     hang, on_face = {}, {}
-    for box in boxes:
-        for d in range(3):
-            u, v = (e for e in range(3) if e != d)
-            (a, b), at = box[d], [0, 0, 0]
-            for at[u] in box[u]:
-                for at[v] in box[v]:
-                    part = list(at)
-                    part[d] = slice(a, b)
-                    used[d][tuple(part)] = True
-                    for at[d] in range(a + 1, b):
-                        if tuple(at) in corners and hang.setdefault(tuple(at), d) != d:
-                            raise RuntimeError(f"the corner {at} hangs on two edges")
-            for at[d] in box[d]:
-                for at[u] in range(box[u][0] + 1, box[u][1]):
-                    for at[v] in range(box[v][0] + 1, box[v][1]):
-                        if tuple(at) in corners:
-                            on_face[tuple(at)] = on_face.get(tuple(at), {u, v}) & {u, v}
+    for e in elements:
+        for p, q in EDGES if len(e) == 8 else PRISM_EDGES:
+            along = [d for d in range(3) if e[p][d] != e[q][d]]
+            if len(along) > 1:
+                continue  # the slanted ones are cut nowhere
+            d, at = along[0], list(e[p])
+            a, b = sorted((e[p][d], e[q][d]))
+            used[d][tuple(slice(a, b) if k == d else at[k] for k in range(3))] = True
+            for at[d] in range(a + 1, b):
+                if tuple(at) in corners and hang.setdefault(tuple(at), d) != d:
+                    raise RuntimeError(f"the corner {at} hangs on two edges")
+        if len(e) == 8:  # the sides of prisms are one cell wide, no corner is inside
+            for d in range(3):
+                u, v = (k for k in range(3) if k != d)
+                at = [0, 0, 0]
+                for at[d] in (e[0][d], e[6][d]):
+                    for at[u] in range(e[0][u] + 1, e[6][u]):
+                        for at[v] in range(e[0][v] + 1, e[6][v]):
+                            if tuple(at) in corners:
+                                on_face[tuple(at)] = on_face.get(tuple(at), {u, v}) & {u, v}
     for c, axes in on_face.items():
         if c not in hang:
             for d in sorted(axes):
@@ -156,15 +172,21 @@ def _parents(boxes: list[Box], cut, shape) -> dict:
     return {c: tuple((*c[:d], end, *c[d + 1:]) for end in interval[d][c[d]]) for c, d in hang.items()}
 
 
-def nested_mesh(x, y, z, material: np.ndarray, boundary, wanted, ports=()) -> str:
+def nested_mesh(x, y, z, material: np.ndarray, boundary, wanted, ports=(), slanted=None) -> str:
     """MFEM text of boxes made of those between the lines. `material` and `boundary` as in `palace.box_mesh`.
     `wanted(box, axis)`: how many cells the box should have along the axis; it stays whole up to 1. `box`: numbers of its lines.
     `ports`: attributes of walls where no corner may hang. MFEM 4.10 takes the wave ports out as a mesh of their own and there cannot yet
-    read faces divided along one axis."""
+    read faces divided along one axis.
+    `slanted`: (kind, material_2) for edges from corner to corner of the cells. kind[i, j]: 0 or the number in `HALVES`; the cells of this
+    column are cut into halves, the first of `material`, the second of `material_2`."""
     axes = [np.asarray(v, float) for v in (x, y, z)]
+    kind, second = slanted or (np.zeros(material.shape[:2], int), material)
+    many = int(max(material.max(), second.max())) + 1
+    own = np.where(kind[:, :, None] > 0, material + many * second + many ** 2 * kind[:, :, None] * ((material > 0) | (second > 0)), material)
+    metal = np.where(kind[:, :, None] > 0, (material == 0) + 2 * (second == 0), 3 * (material == 0))  # 1: the first half, 2: the second, 3: all
     middle = [(v[1:] + v[:-1]) / 2 for v in axes]
     around = np.zeros([len(v) + 1 for v in axes], int)
-    around[1:-1, 1:-1, 1:-1] = np.where(material == 0, -1, 0)
+    around[1:-1, 1:-1, 1:-1] = -np.where(metal % 3, metal + 4 * kind[:, :, None], metal)
     for d in range(3):
         for end in (0, -1):
             at = list(middle)
@@ -173,44 +195,89 @@ def nested_mesh(x, y, z, material: np.ndarray, boundary, wanted, ports=()) -> st
             where = [slice(1, -1)] * 3
             where[d] = [0] if end == 0 else [around.shape[d] - 1]
             around[tuple(where)] = kinds
-    tree = _Tree(axes, material, wanted)
+    tree = _Tree(axes, own, wanted, kind > 0)
     tree.fit(around)
-    while any([tree.fill(around, kind) for kind in ports]):
+    while any([tree.fill(around, wall) for wall in ports]):
         tree.fit(around)
 
-    # boxes with metal somewhere inside are left out, their halves without it are then the roots
+    def halves(n: int) -> list:
+        """What stands in a box without halves of its own: (attribute, None) or up to two of (attribute, triangle)."""
+        i, j, k = (side[0] for side in tree.boxes[n])
+        if not kind[i, j]:
+            return [(material[i, j, k], None)]
+        return [(m[i, j, k], half) for m, half in zip((material, second), HALVES[kind[i, j]]) if m[i, j, k]]
+
+    # boxes with metal or prisms somewhere inside are left out, their halves without them are then the roots
     whole = [False] * len(tree.boxes)
     for n in reversed(range(len(whole))):  # halves come after their box
-        whole[n] = all(whole[m] for m in tree.halves[n][1:]) if tree.halves[n] else bool(tree.inside(n).max())
-    roots = [n for n in range(len(whole)) if whole[n] and (tree.parent[n] < 0 or not whole[tree.parent[n]])]
-    order = roots + [n for n in range(len(whole)) if whole[n] and tree.parent[n] >= 0 and whole[tree.parent[n]]]
-    new = {n: i for i, n in enumerate(order)}
-    leaves = [n for n in order if tree.halves[n] is None]
-    boxes = [tree.boxes[n] for n in leaves]
-    parents = _parents(boxes, tree.cut, [len(v) for v in axes])
-    corners = sorted({c for box in boxes for c in _corners(box)}, key=lambda c: (c in parents, c[::-1]))
+        i, j = (tree.boxes[n][d][0] for d in range(2))
+        whole[n] = all(whole[m] for m in tree.halves[n][1:]) if tree.halves[n] else bool(tree.inside(n).max()) and not kind[i, j]
+    roots, inner, todo = [], [], [0]
+    while todo:  # neighbours stay near each other in the list
+        n = todo.pop()
+        if whole[n]:
+            roots.append((n, None))
+            below = [n]
+            while below:
+                m = below.pop()
+                if tree.halves[m]:
+                    inner += [(k, None) for k in tree.halves[m][1:]]
+                    below += tree.halves[m][:0:-1]
+        elif tree.halves[n]:
+            todo += tree.halves[n][:0:-1]
+        elif tree.inside(n).max():
+            roots += [(n, h) for h in halves(n)]
+    order = roots + inner
+    new = {n: i for i, (n, prism) in enumerate(order) if prism is None}
+    leaves = [(n, prism) for n, prism in order if tree.halves[n] is None]
+    elements = [_corners(tree.boxes[n], prism and prism[1]) for n, prism in leaves]
+    parents = _parents(elements, tree.cut, [len(v) for v in axes])
+    corners = sorted({c for e in elements for c in e}, key=lambda c: (c in parents, c[::-1]))
     number = {c: i for i, c in enumerate(corners)}
 
     text = ["MFEM NC mesh v1.1\n\ndimension\n3\n\nelements", str(len(order))]
-    for n in order:
+    at = iter(elements)
+    for n, prism in order:
         half = tree.halves[n]
         if half:
-            text.append(f"0 {tree.inside(n).flat[0]} 5 {1 << half[0]} {new[half[1]]} {new[half[2]]}")
+            first = tuple(side[0] for side in tree.boxes[n])
+            text.append(f"0 {material[first]} 5 {1 << half[0]} {new[half[1]]} {new[half[2]]}")
         else:
-            text.append(f"0 {tree.inside(n).flat[0]} 5 0 " + " ".join(str(number[c]) for c in _corners(tree.boxes[n])))
+            attribute, shape = prism or halves(n)[0]
+            text.append(f"0 {attribute} {5 if shape is None else 6} 0 " + " ".join(str(number[c]) for c in next(at)))
+
+    def open_to_metal(cell, d: int, end: int) -> bool:
+        """Does the cell show metal or a wall at its side `end` of the axis `d`; cells are counted as in `around`."""
+        seen = around[tuple(cell)]
+        if seen >= 0 or seen == -3:
+            return seen != 0
+        triangle = HALVES[-seen // 4][-seen % 4 - 1]
+        return sum(c[d] == end for c in triangle) == 2
+
     outer, centres = [], []
-    for box in boxes:
-        c = _corners(box)
-        for d in range(3):
-            for end, step in ((0, 0), (1, 1)):
-                beside = [side[0] + 1 for side in box]
-                beside[d] = box[d][end] + step
-                if around[tuple(beside)]:
-                    face = next(f for f in FACES if all(CORNERS[k][d] == end for k in f))
-                    outer.append([number[c[k]] for k in face])
-                    centres.append([axes[e][box[e][end]] if e == d else axes[e][list(box[e])].mean() for e in range(3)])
+    for (n, prism), e in zip(leaves, elements):
+        first = [side[0] for side in tree.boxes[n]]
+        for face in FACES if len(e) == 8 else PRISM_FACES:
+            p = [e[k] for k in face]
+            flat = [d for d in range(3) if len({c[d] for c in p}) == 1]
+            if not flat:  # between the halves of a box
+                touches = len(halves(n)) == 1
+            else:
+                d = flat[0]
+                end = int(p[0][d] > first[d])
+                beside = [v + 1 for v in first]
+                beside[d] = p[0][d] + end
+                if len(face) == 3:  # the same half in the next layer
+                    seen = around[tuple(beside)]
+                    mine = 1 + HALVES[kind[first[0], first[1]]].index(prism[1])
+                    touches = seen > 0 or seen < 0 and (seen == -3 or -seen % 4 == mine)
+                else:
+                    touches = open_to_metal(beside, d, 1 - end)
+            if touches:
+                outer.append([number[c] for c in p])
+                centres.append([np.mean([axes[d][c[d]] for c in p]) for d in range(3)])
     text += ["\nboundary", str(len(outer))]
-    text += [f"{a} 3 {' '.join(map(str, f))}" for a, f in zip(boundary(np.array(centres)), outer)]
+    text += [f"{a} {len(f) - 1} {' '.join(map(str, f))}" for a, f in zip(boundary(np.array(centres)), outer)]
     if parents:
         text += ["\nvertex_parents", str(len(parents))]
         for c in corners[len(corners) - len(parents):]:

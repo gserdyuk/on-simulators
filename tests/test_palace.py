@@ -85,7 +85,7 @@ def line_with_a_narrow_part(**more):
 @pytest.mark.parametrize("thickness, tetrahedra", [(0, False), (0.035, False), (0.035, True)])
 def test_mesh_of_a_stripline(thickness, tetrahedra):
     board = line_with_a_narrow_part(thickness=thickness * MM, vias=[palace.Rectangle(8 * MM, 8.2 * MM, -0.1 * MM, 0.1 * MM)])
-    config, mesh = palace.stripline_task(board, 1e9)
+    config, mesh = palace.stripline_task(board, 1e9, nested=False)
     if tetrahedra:
         pytest.importorskip("gmsh")
         mesh = palace.tetrahedra(board, finest=3e-4, growth=1)

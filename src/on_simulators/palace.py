@@ -37,10 +37,10 @@ from pathlib import Path
 
 import numpy as np
 
-from .nested import nested_mesh
+from .nested import HALVES, nested_mesh
 from .structure import Structure
 
-VERSION = 1  # goes up when results change; also in the card
+VERSION = 2  # goes up when results change; also in the card
 ROOT = Path(__file__).parents[2]
 QUEUE = Path(__file__).with_name("palace_queue.sh")
 DEFAULTS, OWN = ROOT / "palace.default.json", ROOT / "palace.local.json"
@@ -57,6 +57,16 @@ class Rectangle:
     y2: float
 
 
+@dataclass(frozen=True)
+class Mitre:
+    """A slanted cut of an outer corner of a strip: the metal in the triangle from the corner x, y to x + dx and to y + dy is away."""
+
+    x: float
+    y: float
+    dx: float  # negative if the strip goes to the left from the corner
+    dy: float
+
+
 @dataclass
 class Stripline:
     """Strips in the middle between two ground planes in a box with metal side walls. The ports are the ends of the box in x: exactly one
@@ -70,6 +80,7 @@ class Stripline:
     tan_d: float = 0.0
     thickness: float = 0.0  # of the strips
     sigma: float | None = None  # S/m of all metal, None: ideal
+    mitres: list[Mitre] = field(default_factory=list)
 
 
 def lines(breaks, step: float, sharp=(), finest: float = 0.1) -> np.ndarray:
@@ -236,9 +247,41 @@ def _cells(axes, edges, thick: float, step: float, finest: float):
     return wanted
 
 
-def stripline_task(board: Stripline, freq_hz, order: int = 2, step: float = 3e-3, finest: float = 1e-4, nested: bool = False) -> tuple[dict, str]:
+def _mirrored(x, y, mitres: list[Mitre], tolerance: float = 1e-9) -> tuple[np.ndarray, np.ndarray]:
+    """Lines added so that every mitre goes from corner to corner of the cells: a line that crosses it in x has a partner in y."""
+    lists = [sorted(x), sorted(y)]
+    while True:
+        more = [[], []]
+        for m in mitres:
+            sides = ((m.x, m.dx), (m.y, m.dy))
+            for d, ((a, da), (b, db)) in enumerate((sides, sides[::-1])):
+                for v in lists[d]:
+                    part = (v - a) / da
+                    if -1e-9 <= part <= 1 + 1e-9:
+                        partner = b + (1 - part) * db
+                        if min(abs(partner - w) for w in lists[1 - d] + more[1 - d]) > tolerance:
+                            more[1 - d].append(partner)
+        if not any(more):
+            return np.array(lists[0]), np.array(lists[1])
+        lists = [sorted(a + b) for a, b in zip(lists, more)]
+
+
+def _slanted(x, y, mitres: list[Mitre]) -> np.ndarray:
+    """For `nested_mesh`: which cells a mitre cuts, and from which corner to which."""
+    kind = np.zeros((len(x) - 1, len(y) - 1), int)
+    for m in mitres:
+        for i in np.flatnonzero(abs(((x[1:] + x[:-1]) / 2 - m.x) / m.dx - 0.5) < 0.5):
+            low, high = sorted(m.y + (1 - (x[k] - m.x) / m.dx) * m.dy for k in (i, i + 1))
+            j = int(np.argmin(abs(y - low)))
+            if abs(y[j] - low) > 1e-8 or abs(y[j + 1] - high) > 1e-8 or kind[i, j]:
+                raise RuntimeError("a mitre misses the corners of the cells")
+            kind[i, j] = 2 if m.dx * m.dy > 0 else 1
+    return kind
+
+
+def stripline_task(board: Stripline, freq_hz, order: int = 2, step: float = 3e-3, finest: float = 1e-4, nested: bool = True) -> tuple[dict, str]:
     """Configuration and mesh of a printed circuit. Only the upper half is calculated, the field is a mirror image below. `finest`: distance
-    of the grid lines at the edges of the strips. `nested`: small boxes only near the strips, not from wall to wall (see `nested.py`)."""
+    of the grid lines at the edges of the strips. `nested`: small boxes only near the strips, not from wall to wall (see `nested.py`); mitres need it."""
     box, top = board.box, board.height / 2
     metal = [*board.strips, *board.vias]
     if any(r.x1 < box.x1 - 1e-12 or r.x2 > box.x2 + 1e-12 or r.y1 <= box.y1 or r.y2 >= box.y2 for r in metal):
@@ -246,20 +289,31 @@ def stripline_task(board: Stripline, freq_hz, order: int = 2, step: float = 3e-3
     for wall, side in ((box.x1, "x1"), (box.x2, "x2")):
         if sum(abs(getattr(r, side) - wall) < 1e-12 for r in board.strips) != 1:
             raise ValueError("exactly one strip must reach every port")
+    if board.mitres and not nested:
+        raise ValueError("mitres need nested boxes")
     edge_x = {v for r in metal for v in (r.x1, r.x2)} - {box.x1, box.x2}
     edge_y, thick = {v for r in metal for v in (r.y1, r.y2)}, board.thickness / 2
+    edge_x, edge_y = _mirrored(edge_x | {v for m in board.mitres for v in (m.x, m.x + m.dx)}, edge_y | {v for m in board.mitres for v in (m.y, m.y + m.dy)}, board.mitres)
     x, y = lines([box.x1, box.x2, *edge_x], step, edge_x, finest / step), lines([box.y1, box.y2, *edge_y], step, edge_y, finest / step)
+    x, y = _mirrored(x, y, board.mitres)
     z = lines([0, thick, top], step, {thick}, finest / step)
     cx, cy, cz = ((v[1:] + v[:-1]) / 2 for v in (x, y, z))
 
     def covered(rectangles, px, py) -> np.ndarray:
         return np.any([(px > r.x1) & (px < r.x2) & (py > r.y1) & (py < r.y2) for r in rectangles] or [np.zeros(np.broadcast(px, py).shape, bool)], axis=0)
-    strips, vias = (covered(r, cx[:, None], cy[None, :]) for r in (metal, board.vias))
-    material = np.where(vias[:, :, None] | strips[:, :, None] & (cz < thick), 0, 1)
+
+    def strip(px, py) -> np.ndarray:
+        """Metal in the layer of the strips."""
+        away = [((px - m.x) / m.dx > 0) & ((py - m.y) / m.dy > 0) & ((px - m.x) / m.dx + (py - m.y) / m.dy < 1) for m in board.mitres]
+        return covered(board.strips, px, py) & ~np.any(away or [False], axis=0) | covered(board.vias, px, py)
+
+    def layers(px, py) -> np.ndarray:
+        return np.where(covered(board.vias, px, py)[:, :, None] | strip(px, py)[:, :, None] & (cz < thick), 0, 1)
+    material = layers(cx[:, None], cy[None, :])
 
     def boundary(centre):
         px, py, pz = 1e-3 * centre.T
-        below = (pz < 1e-12) & ~covered(metal, px, py)
+        below = (pz < 1e-12) & ~strip(px, py)
         return np.select([below, px < box.x1 + 1e-12, px > box.x2 - 1e-12], [MIRROR, PORT_1, PORT_2], WALL)
     material_of = [{"Attributes": [1], "Permeability": 1.0, "Permittivity": board.er, "LossTan": board.tan_d}]
     config = _config(material_of, freq_hz, order, board.sigma)
@@ -267,8 +321,13 @@ def stripline_task(board: Stripline, freq_hz, order: int = 2, step: float = 3e-3
     # boxes at the edges are long and thin, the default preconditioner then needs many steps
     config["Solver"]["Linear"] |= {"Type": "SuperLU", "ComplexCoarseSolve": True}
     if nested:
-        wanted = _cells((x, y, z), _edges(covered(metal, cx[:, None], cy[None, :]), x, y), thick, step, finest)
-        return config, nested_mesh(1e3 * x, 1e3 * y, 1e3 * z, material, boundary, wanted, (PORT_1, PORT_2))
+        kind, halves = _slanted(x, y, board.mitres), [material.copy(), material.copy()]
+        for i, j in zip(*np.nonzero(kind)):
+            for m, triangle in zip(halves, HALVES[kind[i, j]]):
+                px, py = (np.array([[np.mean([v[a + c[d]] for c in triangle])]]) for d, (v, a) in enumerate(((x, i), (y, j))))
+                m[i, j] = layers(px, py)[0, 0]
+        wanted = _cells((x, y, z), _edges(strip(cx[:, None], cy[None, :]), x, y), thick, step, finest)
+        return config, nested_mesh(1e3 * x, 1e3 * y, 1e3 * z, halves[0], boundary, wanted, (PORT_1, PORT_2), (kind, halves[1]))
     return config, box_mesh(1e3 * x, 1e3 * y, 1e3 * z, material, boundary)
 
 
@@ -417,7 +476,7 @@ def simulate(structure: Structure, freq_hz, height: float, order: int = 3, step:
     return _simulated(task(structure, freq_hz, height, order, step), freq_hz, where)
 
 
-def simulate_stripline(board: Stripline, freq_hz, order: int = 2, step: float = 3e-3, finest: float = 1e-4, nested: bool = False, **where):
+def simulate_stripline(board: Stripline, freq_hz, order: int = 2, step: float = 3e-3, finest: float = 1e-4, nested: bool = True, **where):
     """S11 and S21 between the strips at the two ports; the phases include the strips up to the ends of the box. `where`: as in `simulate`."""
     return _simulated(stripline_task(board, freq_hz, order, step, finest, nested), freq_hz, where)
 

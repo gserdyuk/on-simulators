@@ -62,7 +62,9 @@ The order is a proposal.
 - [ ] Two box meshes, 0.2 and 0.1 mm, continued in a straight line to 0 give 23.3 and 25.7 dB, close to the best run in a third of its time. One case only: check
       on another circuit before it is used.
 - [ ] Round and slanted shapes with `tetrahedra`: round vias, mitred corners.
-- [ ] Strips at 45 degrees and mitred corners in a nested mesh: prisms (triangles seen from the top, pulled up through the layers) next to the slanted
+- [x] Mitred corners (`Stripline.mitres`), 2026-12-28: prisms as in the next line; one corner agrees within 0.0003 in S11 with a mesh twice as fine. Nested boxes are now
+      the default for striplines, version 2 of the card.
+- [ ] Strips at 45 degrees in a nested mesh: prisms (triangles seen from the top, pulled up through the layers) next to the slanted
       edge, boxes elsewhere; the upright sides of both are rectangles and fit. Tetrahedra next to boxes would need pyramids between them.
 - [ ] Transitions between technologies, for example from microstrip to a waveguide in metallized ceramics.
 
