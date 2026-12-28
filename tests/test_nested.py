@@ -149,4 +149,6 @@ def test_nested_mesh(thickness):
     assert found["volume"] == pytest.approx(same["volume"])
     assert found["areas"] == {a: pytest.approx(v) for a, v in same["areas"].items()}
     assert len(mesh.leaves) < 0.6 * boxes
+    hanging = set(mesh.node.values())
+    assert not any(face & hanging for face, a in mesh.outer.items() if a in (palace.PORT_1, palace.PORT_2))
     assert config == palace.stripline_task(board, 1e9)[0]

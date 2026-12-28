@@ -67,6 +67,20 @@ class _Tree:
     def leaves(self) -> list[int]:
         return [n for n, h in enumerate(self.halves) if h is None and self.inside(n).max() > 0]
 
+    def fill(self, around: np.ndarray, kinds) -> None:
+        """Divide the faces on walls of these `kinds` along all lines."""
+        todo = self.leaves()
+        while todo:
+            n = todo.pop()
+            box = self.boxes[n]
+            for d in range(3):
+                beside = [[side[0] + 1] * 2 for side in box]
+                beside[d] = [box[d][0], box[d][1] + 1]
+                long = [e for e in range(3) if e != d and box[e][1] - box[e][0] > 1]
+                if long and np.isin(around[tuple(beside)], kinds).any():
+                    todo += self.split(n, long[0])
+                    break
+
     def fit(self, around: np.ndarray) -> None:
         """Divide until every face and every edge touches only one kind of surroundings, and of two faces that touch one contains the other.
         `around`: 0 for boxes, else a number of the kind of metal or wall; one layer larger than the material on every side."""
@@ -137,9 +151,11 @@ def _parents(boxes: list[Box], cut, shape) -> dict:
     return {c: tuple((*c[:d], end, *c[d + 1:]) for end in interval[d][c[d]]) for c, d in hang.items()}
 
 
-def nested_mesh(x, y, z, material: np.ndarray, boundary, wanted) -> str:
+def nested_mesh(x, y, z, material: np.ndarray, boundary, wanted, ports=()) -> str:
     """MFEM text of boxes made of those between the lines. `material` and `boundary` as in `palace.box_mesh`.
-    `wanted(box, axis)`: how many cells the box should have along the axis; it stays whole up to 1. `box`: numbers of its lines."""
+    `wanted(box, axis)`: how many cells the box should have along the axis; it stays whole up to 1. `box`: numbers of its lines.
+    `ports`: attributes of walls where no corner may hang. MFEM 4.10 takes the wave ports out as a mesh of their own and there cannot yet
+    read faces divided along one axis."""
     axes = [np.asarray(v, float) for v in (x, y, z)]
     middle = [(v[1:] + v[:-1]) / 2 for v in axes]
     around = np.zeros([len(v) + 1 for v in axes], int)
@@ -153,6 +169,7 @@ def nested_mesh(x, y, z, material: np.ndarray, boundary, wanted) -> str:
             where[d] = [0] if end == 0 else [around.shape[d] - 1]
             around[tuple(where)] = kinds
     tree = _Tree(axes, material, wanted)
+    tree.fill(around, list(ports))
     tree.fit(around)
 
     # boxes with metal somewhere inside are left out, their halves without it are then the roots

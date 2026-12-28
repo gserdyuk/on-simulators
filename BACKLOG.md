@@ -43,15 +43,19 @@ The order is a proposal.
       | boxes, 0.1 mm, the default | 2 | 269 000 | 64-112 | 230 s | 24.15 | 24.49 |
       | boxes, 0.2 mm | 2 | 142 000 | 67-113 | 108 s | 25.03 | 23.31 |
       | boxes, 0.3 mm | 3 | 239 000 | 44-71 | 239 s | 24.14 | 23.72 |
+      | **nested boxes, 0.1 mm** | 2 | 126 000 | 59-95 | **105 s** | 24.19 | 24.48 |
+      | nested boxes, 0.2 mm | 2 | 70 000 | 63-98 | 56 s | 25.19 | 23.27 |
+      | nested boxes, 0.1 mm | 3 | 418 000 | 43-71 | 497 s | 22.97 | 26.06 |
       | tetrahedra, 0.1 mm | 2 | 406 000 | 14-16 | 153 s | 26.29 | 20.74 |
       | tetrahedra, 0.2 mm | 2 | 133 000 | 23-32 | 81 s | 36.00 | 16.36 |
       | tetrahedra, 0.2 mm | 3 | 368 000 | 20-24 | 295 s | 26.37 | 21.44 |
 
       Boxes stay: they may be thin across an edge and long along it, tetrahedra may not. For a first look take boxes with 0.2 mm, half the time.
-- [ ] Nested boxes (`nested.py`, `nested=True`), 2026-12-28: small boxes only near the strips, corners hang on the faces of large ones; format MFEM NC v1.1.
-      Ring filter: 4,626 boxes instead of 10,235, corners 7,007 instead of 13,187, the same sizes at the edges. The file is checked only by our own
-      reader (`tests/test_nested.py`, it follows the code of MFEM 4.10). **Not yet run in Palace**: does it read the file, also at the wave ports,
-      and are time and accuracy better than in the table above? `python scripts/check_ring_filter.py --nested` in `on-synthesis`, expected 120 s.
+- [x] Nested boxes (`nested.py`, `nested=True`), 2026-12-28: small boxes only near the strips, corners hang on the faces of large ones; format MFEM NC v1.1.
+      Ring filter: 4,958 boxes instead of 10,235, half the unknowns and less than half the time, S21 within 0.2 dB of the graded mesh (table above).
+      No corner may hang on a wave port: MFEM 4.10 takes the port out as a mesh of its own and cannot read faces there which are divided along one axis
+      (`ParentFaceNodes`). MFEM also warns that it cannot prune such meshes: every process keeps the whole tree.
+- [ ] Nested boxes for waveguide filters (`task`); a circuit with few strips on a large board, where they should gain more.
 - [ ] Two box meshes, 0.2 and 0.1 mm, continued in a straight line to 0 give 23.3 and 25.7 dB, close to the best run in a third of its time. One case only: check
       on another circuit before it is used.
 - [ ] Round and slanted shapes with `tetrahedra`: round vias, mitred corners.

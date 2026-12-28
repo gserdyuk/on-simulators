@@ -268,7 +268,7 @@ def stripline_task(board: Stripline, freq_hz, order: int = 2, step: float = 3e-3
     config["Solver"]["Linear"] |= {"Type": "SuperLU", "ComplexCoarseSolve": True}
     if nested:
         wanted = _cells((x, y, z), _edges(covered(metal, cx[:, None], cy[None, :]), x, y), thick, step, finest)
-        return config, nested_mesh(1e3 * x, 1e3 * y, 1e3 * z, material, boundary, wanted)
+        return config, nested_mesh(1e3 * x, 1e3 * y, 1e3 * z, material, boundary, wanted, (PORT_1, PORT_2))
     return config, box_mesh(1e3 * x, 1e3 * y, 1e3 * z, material, boundary)
 
 
