@@ -23,6 +23,8 @@ Rules:
 Used by `article-rag` (`scripts/simulate_hplane.py`, `src/article_rag/planar.py`); the results go to `circuit-cards`. `article-rag` looks for this
 folder next to itself; another place is set in its `.env` as `ON_SIMULATORS`.
 
+Built for a private chain of tools for filters: names of other repositories in the plans and cards may lead nowhere.
+
 ## Palace on another computer
 
 SSH must log in there by key. Copy the settings you want to change from `palace.default.json` to `palace.local.json` (not in git), at least `host`,
@@ -42,3 +44,5 @@ also when this computer is off. `--expected` is your estimate in seconds, a run 
 Plans: [BACKLOG.md](BACKLOG.md).
 
 Tests: `python -m pytest`, needs numpy and pytest; one test also gmsh (`mesh` in `pyproject.toml`).
+
+Licence: [Apache-2.0](LICENSE). The optional package gmsh is under the GPL and not part of this repository.

@@ -2,6 +2,7 @@
 name = "on-simulators"
 version = "0.1.0"
 description = "Small electromagnetic (EM) simulators of microwave devices, each with a card: method, limits, checks"
+license = "Apache-2.0"
 requires-python = ">=3.12"
 dependencies = ["numpy"]
 
