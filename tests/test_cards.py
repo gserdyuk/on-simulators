@@ -11,7 +11,7 @@ CARDS = sorted((ROOT / "cards").glob("*.json"))
 
 
 def test_every_simulator_has_a_card():
-    modules = {p.stem for p in (ROOT / "src/on_simulators").glob("*.py")} - {"__init__", "structure"}
+    modules = {p.stem for p in (ROOT / "src/on_simulators").glob("*.py")} - {"__init__", "structure", "nested"}
     assert modules == {p.stem for p in CARDS}
 
 
