@@ -30,6 +30,7 @@ The order is a proposal.
       with HPlane within 0.006.
 - [x] **Version 2: a queue of tasks** (wish of the user), 2026-12-28: `submit` gives a name at once, `status`, `result`, `cancel`; the queue is on that computer,
       goes on without the connection and, with the next call, after a restart. The limit of time is twice the expected time (wish of the user).
+- [x] Switching the computer off from the queue (wish of the user), 2026-12-29: `shutdown`, `stay_on`; tried on the real computer.
 - [ ] Queue: several small runs side by side if that is faster (12 processes are refused, there are 6 cores); use from the optimizer.
 - [x] **Printed filters in stripline**, 2026-12-27: strips with thickness, vias, wave ports, losses; upper half only. The ratio of impedances agrees with Planar
       within 0.3 %.

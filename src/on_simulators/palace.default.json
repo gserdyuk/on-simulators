@@ -5,5 +5,6 @@
  "command": "palace",
  "folder": "on-runs",
  "processes": 6,
- "timeout": 600
+ "timeout": 600,
+ "poweroff": "sudo -n /usr/bin/systemctl poweroff"
 }

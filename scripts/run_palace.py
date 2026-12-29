@@ -9,6 +9,8 @@ Without waiting: --submit puts the run into the queue and prints its name, --sta
     python scripts/run_palace.py --get 20261227-153000-123456-4242 --results results/my_filter
     python scripts/run_palace.py --cancel 20261227-153000-123456-4242
 
+--shutdown switches that computer off when no run is left, --stay-on calls it off.
+
 The mesh is taken from the configuration ("Model": "Mesh"), from its folder. Without options the settings are those of palace.default.json
 and, over it, of your palace.local.json; see the beginning of src/on_simulators/palace.py."""
 import argparse
@@ -39,6 +41,8 @@ def main() -> None:
     ap.add_argument("--get", metavar="NAME", help="wait for the run and bring its tables")
     ap.add_argument("--cancel", metavar="NAME", help="stop the run or take it out of the queue")
     ap.add_argument("--remove", metavar="NAME", help="delete a run that has ended")
+    ap.add_argument("--shutdown", action="store_true", help="switch that computer off when no run is left")
+    ap.add_argument("--stay-on", action="store_true", help="call --shutdown off")
     ap.add_argument("--results", type=Path, help="folder for the tables and the log, by default next to the configuration")
     ap.add_argument("--keep", action="store_true", help="leave the folder of the run on that computer")
     ap.add_argument("--host", help="address of the computer")
@@ -64,13 +68,20 @@ def main() -> None:
     if args.cancel:
         print("cancelled" if palace.cancel(args.cancel, **where) else "it had ended before")
         return
+    if args.shutdown:
+        palace.shutdown(**where)
+        print("it switches off a minute after the last run")
+        return
+    if args.stay_on:
+        print("it stays on" if palace.stay_on(**where) else "there was no shutdown to call off")
+        return
     if args.remove:
         palace.remove(args.remove, **where)
         return
     name, began = args.get, time.perf_counter()
     if not name:
         if not args.config:
-            ap.error("a configuration, --get, --status, --cancel, --remove or --check is needed")
+            ap.error("a configuration, --get, --status, --cancel, --remove, --shutdown, --stay-on or --check is needed")
         config = read_config(args.config.read_text(encoding="utf-8"))
         name = palace.submit(config, (args.config.parent / config["Model"]["Mesh"]).read_bytes(), args.config.stem, args.expected, **where)
         print(name, flush=True)

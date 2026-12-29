@@ -284,6 +284,44 @@ def test_queue_goes_on_after_a_restart(linux):
         palace.result(never, **where)
 
 
+def test_shutdown_waits_for_the_last_run(linux):
+    where, sh = linux
+    note = "echo {} $(date +%s) >> " + where["folder"] + "/order\n"
+    first = palace.submit(CONFIG, "sleep 4; " + note.format("first"), "first", **where)
+    palace.shutdown(delay=8, **where | {"poweroff": "ls shutdown; " + note.format("off").strip()})
+    palace.submit(CONFIG, note.format("later"), "later", **where)  # after the shutdown was asked for
+    assert states(where)["switch the computer off"] == "queued"
+    palace.result(first, **where)
+    while "later" not in sh("cat order"):
+        time.sleep(0.2)
+    palace.submit(CONFIG, note.format("last"), "last", **where)  # during the delay
+    until = time.monotonic() + 30
+    while "off" not in sh("cat order") and time.monotonic() < until:
+        time.sleep(0.5)
+    order = [line.split() for line in sh("cat order").splitlines()]
+    assert [name for name, _ in order] == ["first", "later", "last", "off"]
+    assert int(order[3][1]) - int(order[2][1]) >= 7
+    time.sleep(0.5)
+    assert "No such file" in sh("cat shutdown.log")  # the mark was gone before the command
+    assert states(where) == {"later": "done", "last": "done"}
+
+
+def test_shutdown_called_off_void_and_failed(linux):
+    where, sh = linux
+    off = where | {"poweroff": f"echo off >> {where['folder']}/order; exit 1"}
+    assert not palace.stay_on(**where)
+    palace.shutdown(delay=2, **off)
+    assert palace.stay_on(**where) and states(where) == {}
+    palace.shutdown(delay=2, **off)
+    sh("sed -i 1s/.*/another-boot/ shutdown")  # the computer was started again
+    assert states(where) == {}
+    time.sleep(3)
+    assert sh("ls order 2> /dev/null || echo none") == "none"
+    palace.shutdown(delay=0, **off)
+    time.sleep(1)
+    assert states(where) == {"switch the computer off": "failed"} and sh("cat order") == "off"
+
+
 @pytest.fixture(scope="module")
 def there():
     if not palace.OWN.is_file():

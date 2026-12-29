@@ -12,6 +12,7 @@ of your home; the environment variable PALACE_SETTINGS names another file. Named
     folder              where the runs go, from the home folder there
     processes           MPI processes, best as many as real cores
     timeout             seconds for the solver, if nothing is said about the expected time
+    poweroff            command that switches that computer off, for `shutdown`
 
 SSH must log in by key, without questions.
 
@@ -21,6 +22,7 @@ The runs stand in a queue on that computer and go one at a time, also without th
     status()                                                                   all runs there
     tables = result(name)                                                      waits, brings the tables, removes the run
     cancel(name)
+    shutdown()                                                                 switches that computer off when no run is left
 
 `expected`: your estimate in seconds; the run is stopped after twice this time. `run` and `simulate` do all this and wait."""
 import io
@@ -419,7 +421,8 @@ def submit(config: dict, mesh: str | bytes, label: str = "", expected: float | N
 
 def status(**where) -> list[dict]:
     """The runs there in the order of the queue. `state`: queued, running, done, failed, timeout, cancelled (it is being stopped) or
-    lost (three starts without an end); `starts` is more than one after a restart of that computer."""
+    lost (three starts without an end); `starts` is more than one after a restart of that computer. After `shutdown` the last row has the
+    name "shutdown": queued, or failed if the command did not work."""
     rows = [line.split("\t") for line in _queue(settings(**where), "status").decode(errors="replace").splitlines()]
     names = {"0": "done", "124": "timeout"}
     return [{"name": name, "state": names.get(state, "failed" if state.isdigit() else state), "seconds": int(seconds), "limit": int(limit),
@@ -435,6 +438,28 @@ def remove(name: str, **where) -> None:
     """Deletes a run that has ended."""
     if _queue(settings(**where), "remove", name).strip() == b"waiting":
         raise RuntimeError(f"{name} has not ended, cancel it first")
+
+
+def shutdown(delay: float = 60, **where) -> None:
+    """Switches that computer off when no run is left, also runs added later, and `delay` seconds have passed. The results stay there on the
+    disk until `result` brings them. A restart of that computer or `stay_on` calls it off. The command is the setting `poweroff`; by
+    default sudo must allow it without a password."""
+    there = settings(**where)
+    command, root = there["poweroff"], shlex.quote(there["folder"])
+    if "\n" in command or not command.strip():
+        raise ValueError("poweroff has to be one line")
+    if command.startswith("sudo -n "):
+        try:
+            _there(there, f"sudo -n -l {command.removeprefix('sudo -n ')}")
+        except RuntimeError as e:
+            raise RuntimeError(f"{there['host']} does not let itself be switched off without a password: {command}. See the README.") from e
+    _there(there, f"mkdir -p {root} && cd {root} && cat > queue.new && mv queue.new queue.sh && sh ./queue.sh off {max(0, round(delay))} {shlex.quote(command)}",
+           data=QUEUE.read_text(encoding="utf-8").encode())
+
+
+def stay_on(**where) -> bool:
+    """Calls `shutdown` off; False if there was none."""
+    return _queue(settings(**where), "on").strip() == b"kept"
 
 
 def _wait(there: dict, name: str, most: float | None, patience: float = 900) -> str:

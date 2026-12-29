@@ -51,6 +51,11 @@ also when this computer is off. `--expected` is your estimate in seconds, a run 
     python scripts/run_palace.py --status
     python scripts/run_palace.py --get NAME --results results/my_filter
     python scripts/run_palace.py --cancel NAME
+    python scripts/run_palace.py --shutdown                                switches that computer off a minute after the last run
+    python scripts/run_palace.py --stay-on                                 calls it off, as a restart of that computer does
+
+The results wait on the disk there and are brought after the next start. For `--shutdown` sudo must allow this one command without a password, by a file
+in `/etc/sudoers.d` with the line `NAME ALL=NOPASSWD: /usr/bin/systemctl poweroff`; another command is the setting `poweroff`.
 
 Plans: [BACKLOG.md](BACKLOG.md).
 
