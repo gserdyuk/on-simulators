@@ -81,7 +81,9 @@ The order is a proposal.
 ## FEM (NGSolve)
 
 - [x] Moved from phasos2, 2026-12-29 (decided by the user), with its reduced model.
-- [ ] Compare with Palace on the monoblock, as soon as the other computer is on.
+- [x] Compare with Palace on the monoblock, 2026-12-29: resonances of Palace are lower by 0.5-0.6 % on the same mesh, order 2; Q of the dielectric agrees.
+- [ ] Find the reason. Not the reduced model, the mesh or the outer boundary. Next, in Palace: orders 1 and 3; without cutting the mesh along the thin metal
+      (`CrackInternalBoundaryElements`); a body with a thin inner sheet whose resonance is known by a formula, in both programs.
 - [ ] Several dielectrics; an absorbing boundary.
 
 ## Planar conductors of any shape

@@ -37,7 +37,7 @@
   "shorted parallel-plate line: reactance within 0.1 %, resonance, Q of dielectric and metal within 3 % (tests/test_fem.py)"
  ],
  "known_gaps": [
-  "not compared with Palace yet",
+  "resonances of a ceramic monoblock with thin metal are 0.5-0.6 % above those of Palace on the same mesh, the reason is not known yet",
   "metal has no thickness"
  ],
  "settings": "monoblock 36 x 9 x 23 mm, order 2: about a minute",
