@@ -69,6 +69,20 @@ The order is a proposal.
       edge, boxes elsewhere; the upright sides of both are rectangles and fit. Tetrahedra next to boxes would need pyramids between them.
 - [ ] Transitions between technologies, for example from microstrip to a waveguide in metallized ceramics.
 
+## Circuits
+
+- [x] Nodal analysis (`nodal`), moved from article-rag, 2026-12-29 (decided by the user).
+- [ ] A block given by its impedance or S matrix over frequency as an element, for example the model of FEM or a result of Palace with capacitors and wires
+      connected. phasos2 does this for its monoblock by hand (`monoblock/circuit.py`).
+- [ ] Formulas that are still elsewhere: LC ladder and coupling matrix in `article_rag/profiles/filters.py`, ladder on scikit-rf in phasos2 (`lumped.py`). They check
+      the nodal analysis, so being separate is of use.
+
+## FEM (NGSolve)
+
+- [x] Moved from phasos2, 2026-12-29 (decided by the user), with its reduced model.
+- [ ] Compare with Palace on the monoblock, as soon as the other computer is on.
+- [ ] Several dielectrics; an absorbing boundary.
+
 ## Planar conductors of any shape
 
 - [ ] **Stripline and microstrip of any shape in the top view** (wish of 2026-12-26): bends, hairpins, open loops, taps,

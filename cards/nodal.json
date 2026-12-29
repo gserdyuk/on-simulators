@@ -1,0 +1,50 @@
+{
+ "name": "Nodal",
+ "version": 1,
+ "kind": "circuit, linear, frequency domain",
+ "code": "src/on_simulators/nodal.py",
+ "example": "tests/test_nodal.py",
+ "purpose": "S11 and S21 of a circuit of L, C, R, ideal transformers, transmission lines, stubs and coupled lines between any nodes",
+ "method": "Nodal analysis. The currents of lines and transformers are further unknowns (modified nodal analysis), so a line of exactly half a wave is no special case. Several coupled strips by their modes.",
+ "call": "s_parameters(elements, ports, freq_hz, source=in, load=out, line_q=None, coil_q=None, capacitor_q=None) -> (s11, s21)",
+ "inputs": {
+  "units": "henry, farad, ohm, metre, hertz; electrical lengths in degrees at the frequency f of the element",
+  "elements": "list of Element(kind, nodes, values, name); kinds and values are in its description; node 0 is the ground",
+  "ports": "list of Port(name, ohm=50, node=name, minus=0); any number, the ones not asked for are terminated",
+  "loss": "line_q, coil_q, capacitor_q: unloaded quality factors; line_q may be a function of frequency; or resistors"
+ },
+ "outputs": "two complex arrays, one value per frequency",
+ "usage": [
+  "import numpy as np",
+  "from on_simulators.nodal import Element, Port, s_parameters",
+  "parts = [Element('R', ('in', 'a'), {'R': 0.3}), Element('L', ('a', 'b'), {'L': 0.5e-9}), Element('C', ('b', '0'), {'C': 10e-12}), Element('line', ('in', 'out'), {'z0': 50, 'deg': 30, 'f': 2e9})]",
+  "s11, s21 = s_parameters(parts, [Port('in'), Port('out')], np.linspace(1e9, 4e9, 7))",
+  "s21_db = 20 * np.log10(abs(s21))"
+ ],
+ "suitable_for": [
+  "equivalent circuits of filters, dividers, couplers, matching",
+  "chains of R, L and C with inner nodes, for example a real capacitor"
+ ],
+ "not_for": [
+  "nonlinear parts, transients, noise",
+  "junctions, radiation, couplings that are not in the circuit",
+  "a block given by its S-parameters"
+ ],
+ "checks": [
+  "lines and stubs, with and without loss, against a product of ABCD matrices",
+  "coupled lines against their impedance matrix, several strips against a pair",
+  "a balanced circuit against its half, transformers, loops of ideal transformers",
+  "45 responses of the cards of article-rag: the same numbers as before the move from article-rag",
+  "on-synthesis has a calculation of its own with slopes, network.py; the two are compared in its tests"
+ ],
+ "known_gaps": [
+  "quality factors are constant over frequency except for lines",
+  "no slopes over the values"
+ ],
+ "used_for": [
+  "article-rag, circuit.py: responses of device cards",
+  "on-synthesis: judges the result of every search"
+ ],
+ "written_by": "claude-opus-5-6",
+ "date": "2026-12-29"
+}

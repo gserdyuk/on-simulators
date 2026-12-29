@@ -1,13 +1,15 @@
 [project]
 name = "on-simulators"
-version = "0.1.0"
-description = "Small electromagnetic (EM) simulators of microwave devices, each with a card: method, limits, checks"
+version = "0.2.0"
+description = "Small simulators of microwave devices, electromagnetic (EM) and of circuits, each with a card: method, limits, checks"
 license = "Apache-2.0"
 requires-python = ">=3.12"
 dependencies = ["numpy"]
 
 [project.optional-dependencies]
 mesh = ["gmsh>=4.15,<5"]  # palace.tetrahedra; GPL, from version 5 on AGPL
+fem = ["ngsolve>=6.2.2500", "gmsh>=4.15,<5"]  # fem.reduce
+rf = ["scikit-rf>=1.0", "scipy>=1.11"]  # microstrip
 
 [dependency-groups]
 dev = ["pytest"]

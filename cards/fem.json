@@ -1,0 +1,49 @@
+{
+ "name": "FEM",
+ "version": 1,
+ "kind": "full-wave, three-dimensional, frequency domain",
+ "code": "src/on_simulators/fem.py",
+ "example": "tests/test_fem.py",
+ "purpose": "impedance matrix and resonances of a body of one dielectric with metal on it and lumped ports, on this computer; many materials and frequencies from one run",
+ "method": "Edge elements of NGSolve on a tetrahedral mesh of Gmsh. The field is solved at a few anchor frequencies, the matrices are projected on these solutions. Metal loss and its internal inductance by the surface impedance, first order.",
+ "call": "reduce(mesh, dielectric, conductors, ports, er, anchors_hz, order=2, unit=0.001) -> dict",
+ "more_calls": [
+  "Reduced(model, er, tan_d, sigma): .z(freq_hz), .s(freq_hz, ohm), .modes(); needs only numpy"
+ ],
+ "inputs": {
+  "units": "lengths in units of the mesh, `unit` metres each; hertz, S/m",
+  "mesh": "file of Gmsh, format 2.2, volumes and surfaces are named groups",
+  "anchors_hz": "three frequencies over the range of interest"
+ },
+ "outputs": "the small model: matrices K, Mc, Ma, R, b, the anchors and the number of unknowns; from Reduced the impedance matrix (frequency, to, from)",
+ "usage": [
+  "import numpy as np",
+  "from on_simulators.fem import Reduced",
+  "one = np.eye(1)",
+  "model = {'K': one, 'Mc': one, 'Ma': 0 * one, 'R': one, 'b': one}  # in fact from reduce(...)",
+  "z = Reduced(model, 33).z([400e6, 500e6])"
+ ],
+ "suitable_for": [
+  "ceramic monoblock filters, resonators",
+  "a second opinion to Palace without the other computer"
+ ],
+ "not_for": [
+  "radiation: outer boundaries are magnetic walls",
+  "more than one dielectric beside air",
+  "waveguide and wave ports",
+  "frequencies outside of the anchors"
+ ],
+ "checks": [
+  "shorted parallel-plate line: reactance within 0.1 %, resonance, Q of dielectric and metal within 3 % (tests/test_fem.py)"
+ ],
+ "known_gaps": [
+  "not compared with Palace yet",
+  "metal has no thickness"
+ ],
+ "settings": "monoblock 36 x 9 x 23 mm, order 2: about a minute",
+ "used_for": [
+  "the monoblock filter of phasos2, examples/monolith1"
+ ],
+ "written_by": "claude-opus-5-6",
+ "date": "2026-12-29"
+}

@@ -1,0 +1,41 @@
+{
+ "name": "Microstrip",
+ "version": 1,
+ "kind": "published formulas",
+ "code": "src/on_simulators/microstrip.py",
+ "example": "tests/test_microstrip.py",
+ "purpose": "impedance, phase constant and loss of one microstrip line, and the width for a wanted impedance",
+ "method": "MLine of scikit-rf: Hammerstad and Jensen, dispersion of Kirschning and Jansen, permittivity over frequency of Djordjevic and Svensson, roughness of the metal.",
+ "call": "width_for_z0(sub, z0, f_hz) -> metres",
+ "more_calls": [
+  "z0_of_width(sub, w_m, f_hz) -> ohm, beta_of_width(sub, w_m, f_hz) -> rad/m",
+  "mline(sub, frequency, w_m, z0_port=50): the line of scikit-rf, .line(length, 'm') gives a Network"
+ ],
+ "inputs": {
+  "units": "metres, hertz, ohm",
+  "sub": "Substrate(name, h_m, er, tand, t_m=35e-6, rho=1.72e-8, rough_m=1e-6, f_spec_hz=1e9)"
+ },
+ "outputs": "numbers, or objects of scikit-rf",
+ "usage": [
+  "from on_simulators.microstrip import Substrate, width_for_z0",
+  "width = width_for_z0(Substrate('FR4', 1.6e-3, 4.4, 0.02), 50, 1e9)"
+ ],
+ "suitable_for": [
+  "single lines, stepped-impedance filters"
+ ],
+ "not_for": [
+  "coupled strips, stripline, open ends, steps: see Planar"
+ ],
+ "checks": [
+  "50 ohm on FR4 of 1.6 mm is 3 mm wide",
+  "impedance against Planar, which calculates the charge (tests/test_microstrip.py)"
+ ],
+ "known_gaps": [
+  "the loss is not compared with a measurement"
+ ],
+ "used_for": [
+  "written for the low-pass filter of phasos2, examples/lpf_cheb5_1g, which keeps its own copy for now"
+ ],
+ "written_by": "claude-opus-5-6",
+ "date": "2026-12-29"
+}
